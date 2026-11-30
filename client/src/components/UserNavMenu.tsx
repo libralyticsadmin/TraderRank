@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { User, Settings, LogOut, ChevronDown, ShieldCheck, Users, LayoutDashboard, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTranslation } from '../context/LanguageContext.tsx';
@@ -307,12 +308,12 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
         </div>
       )}
 
-      {showDeleteModal && (
+      {showDeleteModal && typeof document !== 'undefined' && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 99999,
+            zIndex: 999999,
             background: 'rgba(8, 11, 17, 0.85)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
@@ -469,7 +470,8 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
