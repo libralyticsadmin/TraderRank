@@ -7,7 +7,7 @@ describe('AllTick Real-Time Forex & Crypto Market Feed Adapter', () => {
     expect(adapter1.getToken()).toBe('custom_token_123');
 
     const adapter2 = new AllTickAdapter();
-    expect(adapter2.getToken()).toBe(process.env.ALLTICK_API_TOKEN || '4554c41c6fc5298fb839ca4530639663-c-app');
+    expect(adapter2.getToken()).toBe(process.env.ALLTICK_API_TOKEN || '');
   });
 
   it('should allow updating token dynamically', () => {

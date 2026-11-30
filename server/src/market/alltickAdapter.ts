@@ -83,7 +83,7 @@ export class AllTickAdapter {
     if (token !== undefined) {
       this.token = token;
     } else {
-      this.token = process.env.ALLTICK_API_TOKEN || '4554c41c6fc5298fb839ca4530639663-c-app';
+      this.token = process.env.ALLTICK_API_TOKEN || '';
     }
   }
 
