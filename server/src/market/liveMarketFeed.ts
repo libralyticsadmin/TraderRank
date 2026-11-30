@@ -217,26 +217,30 @@ export class LiveMarketFeedService {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4000);
 
-      const res = await instrumentedFetch('crypto', 'https://api.coincap.io/v2/assets/bitcoin', {
+      // Primary: Coinbase Spot Rate
+      const res = await instrumentedFetch('crypto', 'https://api.coinbase.com/v2/prices/BTC-USD/spot', {
         signal: controller.signal,
       }).catch(() => null);
 
       clearTimeout(timeout);
 
       if (res && res.ok) {
-        const data = (await res.json()) as { data?: { priceUsd?: string } };
-        if (data.data?.priceUsd) {
-          const btc = Number(parseFloat(data.data.priceUsd).toFixed(2));
+        const data = (await res.json()) as { data?: { amount?: string } };
+        if (data.data?.amount) {
+          const btc = Number(parseFloat(data.data.amount).toFixed(2));
           this.applyLiveRate('BTCUSD', btc, 12.00);
           return;
         }
       }
 
-      const secondaryRes = await instrumentedFetch('crypto', 'https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: AbortSignal.timeout(5000) }).catch(() => null);
+      // Secondary Fallback: Binance Public Ticker
+      const secondaryRes = await instrumentedFetch('crypto', 'https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT', {
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null);
       if (secondaryRes && secondaryRes.ok) {
-        const data = (await secondaryRes.json()) as { data?: { amount?: string } };
-        if (data.data?.amount) {
-          const btc = Number(parseFloat(data.data.amount).toFixed(2));
+        const data = (await secondaryRes.json()) as { price?: string };
+        if (data.price) {
+          const btc = Number(parseFloat(data.price).toFixed(2));
           this.applyLiveRate('BTCUSD', btc, 12.00);
         }
       }
