@@ -28,6 +28,7 @@ import {
   Gift,
   Eye,
   EyeOff,
+  HelpCircle,
 } from 'lucide-react';
 
 import { BrokerSymbol } from './BrokerSymbol.tsx';
@@ -189,6 +190,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
 
   // Partner Affiliate helper state
   const [showSubAccountGuide, setShowSubAccountGuide] = useState(false);
+  const [showServerHelp, setShowServerHelp] = useState(false);
   const [showAllServers, setShowAllServers] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [onboardingSeconds, setOnboardingSeconds] = useState(0);
@@ -760,7 +762,23 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                     <select
                       className="form-input"
                       value={platform}
-                      onChange={e => setPlatform(e.target.value as Platform)}
+                      onChange={e => {
+                        const newPlatform = e.target.value as Platform;
+                        setPlatform(newPlatform);
+                        if (selectedBroker === 'XM') {
+                          if (newPlatform === 'MT5' && /real/i.test(serverName)) {
+                            setServerName('XMGlobal-MT5');
+                          } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
+                            setServerName('XMGlobal-Real 1');
+                          }
+                        } else if (selectedBroker === 'IC_MARKETS') {
+                          if (newPlatform === 'MT5' && /live\s*0/i.test(serverName)) {
+                            setServerName('ICMarketsSC-Live01');
+                          } else if (newPlatform === 'MT4' && /sc-live/i.test(serverName)) {
+                            setServerName('ICMarkets-Live 01');
+                          }
+                        }
+                      }}
                     >
                       <option value="MT5">MetaTrader 5 (MT5)</option>
                       <option value="MT4">MetaTrader 4 (MT4)</option>
@@ -772,37 +790,151 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                       className="form-input"
                       value={serverName}
                       onChange={e => setServerName(e.target.value)}
-                      placeholder={selectedBroker === 'IC_MARKETS' ? 'e.g. ICMarketsSC-Live01' : (selectedBroker === 'XM' ? 'e.g. XMGlobal-MT5' : 'e.g. XMGlobal-Real 55')}
+                      placeholder={selectedBroker === 'IC_MARKETS' ? (platform === 'MT5' ? 'e.g. ICMarketsSC-Live01' : 'e.g. ICMarkets-Live 01') : (selectedBroker === 'XM' ? (platform === 'MT5' ? 'e.g. XMGlobal-MT5 16' : 'e.g. XMGlobal-Real 16') : 'e.g. XMGlobal-Real 55')}
                     />
                   </div>
                 </div>
 
+                {/* Smart Platform ↔ Server Mismatch Detection Alert */}
                 {(() => {
-                  const serverPresets: Record<string, string[]> = {
-                    IC_MARKETS: ['ICMarketsSC-Live01', 'ICMarketsSC-Live02', 'ICMarkets-Live 01', 'ICMarketsGlobal-Live01', 'ICTrading-Live01'],
-                    XM: [
-                      'XMGlobal-MT5', 'XMGlobal-MT5 2', 'XMGlobal-MT5 3', 'XMGlobal-MT5 4', 'XMGlobal-MT5 5',
-                      'XMGlobal-MT5 6', 'XMGlobal-MT5 7', 'XMGlobal-MT5 8', 'XMGlobal-MT5 9', 'XMGlobal-MT5 10',
-                      'XMGlobal-MT5 16', 'XMGlobal-Real 1', 'XMGlobal-Real 21', 'XMGlobal-Real 55', 'XMTrading-MT5 (JPY)'
-                    ],
-                    XMTrading: ['XMTrading-MT5', 'XMTrading-MT5 2', 'XMTrading-Real 1', 'XMTrading-Real 21', 'XMTrading-Real 50', 'XMTrading-Demo'],
-                    Exness: ['Exness-MT5Real', 'Exness-MT5Real2', 'Exness-MT5Real3', 'Exness-MT5Real9', 'Exness-Real1', 'Exness-Real2', 'Exness-Real9', 'Exness-Real10'],
-                    Axiory: ['Axiory-Live 01', 'Axiory-Live 02', 'AxioryAsia-Live'],
-                    Vantage: ['VantageFX-Live 2', 'VantageFX-Live 1', 'VantageInternational-Live 1'],
-                    Vanguard: ['Vanguard-Live', 'Vanguard-MT5', 'Vanguard-Demo'],
-                  };
-                  const currentPresets = serverPresets[selectedBroker];
-                  if (!currentPresets) return null;
+                  const isMismatchMt4 = platform === 'MT5' && /real/i.test(serverName) && !/mt5/i.test(serverName);
+                  const isMismatchMt5 = platform === 'MT4' && /mt5/i.test(serverName);
 
-                  const visiblePresets = showAllServers ? currentPresets : currentPresets.slice(0, 6);
+                  if (isMismatchMt4) {
+                    return (
+                      <div style={{
+                        background: 'rgba(245, 158, 11, 0.12)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
+                        marginBottom: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        fontSize: '11.5px',
+                        color: '#fbbf24',
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <AlertCircle size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+                          <span><strong>"{serverName}"</strong> {t.connector.mismatchMt4Alert}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPlatform('MT4')}
+                          style={{
+                            background: '#f59e0b',
+                            border: 'none',
+                            borderRadius: '6px',
+                            color: '#000000',
+                            fontWeight: 800,
+                            fontSize: '11px',
+                            padding: '4px 10px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {t.connector.switchToMt4}
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  if (isMismatchMt5) {
+                    return (
+                      <div style={{
+                        background: 'rgba(245, 158, 11, 0.12)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
+                        marginBottom: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        fontSize: '11.5px',
+                        color: '#fbbf24',
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <AlertCircle size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+                          <span><strong>"{serverName}"</strong> {t.connector.mismatchMt5Alert}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPlatform('MT5')}
+                          style={{
+                            background: '#f59e0b',
+                            border: 'none',
+                            borderRadius: '6px',
+                            color: '#000000',
+                            fontWeight: 800,
+                            fontSize: '11px',
+                            padding: '4px 10px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {t.connector.switchToMt5}
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return null;
+                })()}
+
+                {(() => {
+                  const categorizedPresets: Record<string, { MT5: string[]; MT4: string[] }> = {
+                    IC_MARKETS: {
+                      MT5: ['ICMarketsSC-Live01', 'ICMarketsSC-Live02', 'ICMarketsGlobal-Live01', 'ICTrading-Live01'],
+                      MT4: ['ICMarkets-Live 01', 'ICMarkets-Live 02', 'ICMarkets-Live 03', 'ICMarkets-Live 05', 'ICMarkets-Live 10'],
+                    },
+                    XM: {
+                      MT5: [
+                        'XMGlobal-MT5', 'XMGlobal-MT5 2', 'XMGlobal-MT5 3', 'XMGlobal-MT5 4', 'XMGlobal-MT5 5',
+                        'XMGlobal-MT5 6', 'XMGlobal-MT5 7', 'XMGlobal-MT5 8', 'XMGlobal-MT5 9', 'XMGlobal-MT5 10',
+                        'XMGlobal-MT5 16', 'XMTrading-MT5'
+                      ],
+                      MT4: [
+                        'XMGlobal-Real 1', 'XMGlobal-Real 2', 'XMGlobal-Real 16', 'XMGlobal-Real 21',
+                        'XMGlobal-Real 55', 'XMTrading-Real 1', 'XMTrading-Real 21', 'XMTrading-Real 50'
+                      ],
+                    },
+                    XMTrading: {
+                      MT5: ['XMTrading-MT5', 'XMTrading-MT5 2', 'XMTrading-Demo'],
+                      MT4: ['XMTrading-Real 1', 'XMTrading-Real 21', 'XMTrading-Real 50'],
+                    },
+                    Exness: {
+                      MT5: ['Exness-MT5Real', 'Exness-MT5Real2', 'Exness-MT5Real3', 'Exness-MT5Real9'],
+                      MT4: ['Exness-Real1', 'Exness-Real2', 'Exness-Real9', 'Exness-Real10'],
+                    },
+                    Axiory: {
+                      MT5: ['Axiory-Live 01', 'AxioryAsia-Live'],
+                      MT4: ['Axiory-Live 01', 'Axiory-Live 02'],
+                    },
+                    Vantage: {
+                      MT5: ['VantageFX-Live 2', 'VantageInternational-Live 1'],
+                      MT4: ['VantageFX-Live 1', 'VantageFX-Live 2'],
+                    },
+                    Vanguard: {
+                      MT5: ['Vanguard-MT5', 'Vanguard-Live'],
+                      MT4: ['Vanguard-Live', 'Vanguard-Demo'],
+                    },
+                  };
+
+                  const brokerMap = categorizedPresets[selectedBroker];
+                  const currentPresets = brokerMap ? (platform === 'MT5' ? brokerMap.MT5 : brokerMap.MT4) : null;
+                  if (!currentPresets || currentPresets.length === 0) return null;
+
+                  const visiblePresets = showAllServers ? currentPresets : currentPresets.slice(0, 7);
 
                   return (
                     <div style={{ marginBottom: '10px', marginTop: '-4px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                         <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t.connector.popularServers} ({selectedBroker === 'IC_MARKETS' ? 'IC Markets' : selectedBroker}):
+                          {t.connector.popularServers} ({selectedBroker === 'IC_MARKETS' ? 'IC Markets' : selectedBroker} {platform}):
                         </span>
-                        {currentPresets.length > 6 && (
+                        {currentPresets.length > 7 && (
                           <button
                             type="button"
                             onClick={() => setShowAllServers(!showAllServers)}
@@ -815,7 +947,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                               padding: '0 2px',
                             }}
                           >
-                            {showAllServers ? (t.connector.showLess || 'Show less') : `+${currentPresets.length - 6} ${t.connector.moreServers || 'more'}`}
+                            {showAllServers ? (t.connector.showLess || 'Show less') : `+${currentPresets.length - 7} ${t.connector.moreServers || 'more'}`}
                           </button>
                         )}
                       </div>
@@ -860,6 +992,53 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                   );
                 })()}
 
+                {/* Collapsible "Where to find Server & Password" Quick Guide */}
+                <div style={{ marginBottom: '12px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowServerHelp(!showServerHelp)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#00F0FF',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      padding: '2px 0',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <HelpCircle size={13} color="#00F0FF" />
+                    <span>{t.connector.howToFindServerTitle}</span>
+                    {showServerHelp ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+
+                  {showServerHelp && (
+                    <div style={{
+                      marginTop: '6px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(0, 240, 255, 0.05)',
+                      border: '1px solid rgba(0, 240, 255, 0.2)',
+                      fontSize: '11px',
+                      lineHeight: 1.6,
+                      color: '#CBD5E1',
+                    }}>
+                      <div style={{ marginBottom: '4px' }}>
+                        📍 <strong>1. {t.connector.howToFindStep1}</strong>
+                      </div>
+                      <div style={{ marginBottom: '4px' }}>
+                        🔑 <strong>2. {t.connector.howToFindStep2}</strong>
+                      </div>
+                      <div>
+                        🛡️ <strong>3. {t.connector.howToFindStep3}</strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="form-group" style={{ marginBottom: '10px' }}>
                   <label className="form-label">{t.connector.accountLoginNumber}</label>
                   <input
@@ -874,6 +1053,27 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                   />
                 </div>
 
+                {/* High-Visibility "Which Password to Enter?" Alert Callout */}
+                <div style={{
+                  background: 'rgba(245, 158, 11, 0.09)',
+                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  borderRadius: '8px',
+                  padding: '9px 12px',
+                  marginBottom: '10px',
+                  display: 'flex',
+                  gap: '8px',
+                  alignItems: 'flex-start',
+                }}>
+                  <AlertCircle size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div style={{ fontSize: '11px', lineHeight: 1.5, color: '#fef3c7' }}>
+                    <strong style={{ color: '#fbbf24', display: 'block', marginBottom: '1px' }}>
+                      {t.connector.whichPasswordTitle}
+                    </strong>
+                    <span>{t.connector.whichPasswordDesc}</span><br />
+                    <span style={{ color: '#fca5a5', fontWeight: 600 }}>{t.connector.whichPasswordWarning}</span>
+                  </div>
+                </div>
+
                 <div className="form-group" style={{ marginBottom: '10px' }}>
                   <label className="form-label">{t.connector.investorPassword}</label>
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -882,7 +1082,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                       className="form-input tabular"
                       value={investorPassword}
                       onChange={e => setInvestorPassword(e.target.value)}
-                      placeholder="Investor password only"
+                      placeholder="MT4/MT5 Account or Investor password"
                       autoComplete="new-password"
                       style={{ paddingRight: '38px', width: '100%' }}
                     />
@@ -1135,6 +1335,38 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                           )}
                           <li>{t.connector.commonFixesPlatform}</li>
                         </ul>
+                        {selectedBroker === 'XM' && (
+                          <div style={{ marginTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                stopPolling();
+                                setOnboarding(null);
+                                setConnectedAccount(null);
+                                if (platform === 'MT5') {
+                                  setPlatform('MT4');
+                                  setServerName(serverName.replace(/mt5/i, 'Real'));
+                                } else {
+                                  setPlatform('MT5');
+                                  setServerName(serverName.replace(/real/i, 'MT5'));
+                                }
+                                setStep(3);
+                              }}
+                              style={{
+                                padding: '6px 12px',
+                                borderRadius: '6px',
+                                background: 'rgba(0, 240, 255, 0.1)',
+                                border: '1px solid rgba(0, 240, 255, 0.3)',
+                                color: '#00F0FF',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              🔄 {platform === 'MT5' ? (language === 'ja' ? 'MT4に切り替えて再試行' : language === 'zh' ? '切换为 MT4 重试' : 'Switch to MT4 & Retry') : (language === 'ja' ? 'MT5に切り替えて再試行' : language === 'zh' ? '切换为 MT5 重试' : 'Switch to MT5 & Retry')}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

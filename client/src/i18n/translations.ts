@@ -380,6 +380,17 @@ export interface TranslationDictionary {
     metaApiBridgeActive: string;
     showLess: string;
     moreServers: string;
+    whichPasswordTitle: string;
+    whichPasswordDesc: string;
+    whichPasswordWarning: string;
+    howToFindServerTitle: string;
+    howToFindStep1: string;
+    howToFindStep2: string;
+    howToFindStep3: string;
+    mismatchMt4Alert: string;
+    mismatchMt5Alert: string;
+    switchToMt4: string;
+    switchToMt5: string;
   };
 
   // Daily Best Trader Card
@@ -1284,6 +1295,17 @@ export const translations: Record<Language, TranslationDictionary> = {
       metaApiBridgeActive: 'MetaApi Cloud Bridge Active (Encrypted)',
       showLess: 'Show less',
       moreServers: 'more',
+      whichPasswordTitle: 'Which password should I enter?',
+      whichPasswordDesc: 'Enter your MT4/MT5 trading account password or Investor (read-only) password.',
+      whichPasswordWarning: '⚠️ Do NOT enter your broker website / member area portal password (e.g. XM website login).',
+      howToFindServerTitle: 'Where to find your Server & Password?',
+      howToFindStep1: 'Check broker email or client portal: Find your exact Account Number and Server Name (e.g. XMGlobal-MT5 16).',
+      howToFindStep2: 'Account Password: Use the MetaTrader password created when you opened the trading account.',
+      howToFindStep3: 'Read-Only Investor Password (Recommended): In MT4/MT5, go to Settings/Tools → Change Password → Change Investor Password.',
+      mismatchMt4Alert: 'is an MT4 server cluster, but MT5 is selected.',
+      mismatchMt5Alert: 'is an MT5 server cluster, but MT4 is selected.',
+      switchToMt4: 'Switch to MT4',
+      switchToMt5: 'Switch to MT5',
     },
     dailyBest: {
       spotlight: 'Daily Winning Pips Spotlight',
@@ -2154,6 +2176,17 @@ export const translations: Record<Language, TranslationDictionary> = {
       metaApiBridgeActive: 'MetaApi クラウドブリッジ稼働中（暗号化通信）',
       showLess: '閉じる',
       moreServers: '件表示',
+      whichPasswordTitle: 'どのパスワードを入力すればよいですか？',
+      whichPasswordDesc: 'MT4/MT5の取引口座パスワード、またはインベスター（閲覧専用）パスワードを入力してください。',
+      whichPasswordWarning: '⚠️ XM等のブローカー公式サイト・会員マイページログイン用パスワードではありません。',
+      howToFindServerTitle: 'サーバー名とパスワードの確認方法',
+      howToFindStep1: '案内メールまたは会員マイページを確認: 口座番号と正確なサーバー名（例: XMGlobal-MT5 16）を確認します。',
+      howToFindStep2: '取引口座パスワード: 口座開設時に設定したMT4/MT5パスワードを使用します。',
+      howToFindStep3: '閲覧専用パスワード (推奨): MT4/MT5アプリの「設定/オプション」→「パスワード変更」→「インベスターパスワード変更」から設定可能です。',
+      mismatchMt4Alert: 'はMT4サーバーですが、MT5が選択されています。',
+      mismatchMt5Alert: 'はMT5サーバーですが、MT4が選択されています。',
+      switchToMt4: 'MT4に切り替える',
+      switchToMt5: 'MT5に切り替える',
     },
     dailyBest: {
       spotlight: '本日のトップ獲得pips',
@@ -3024,6 +3057,17 @@ export const translations: Record<Language, TranslationDictionary> = {
       metaApiBridgeActive: 'MetaApi 云网桥运行中（加密通信）',
       showLess: '收起',
       moreServers: '个更多',
+      whichPasswordTitle: '该输入哪个密码？',
+      whichPasswordDesc: '请输入您的 MT4/MT5 交易账户密码或只读投资人密码。',
+      whichPasswordWarning: '⚠️ 切勿输入经纪商官网会员中心（如 XM 官网后台登录）密码。',
+      howToFindServerTitle: '如何找到您的服务器和密码？',
+      howToFindStep1: '查看欢迎邮件或客户后台: 找到您的账号和确切的服务器名（例如 XMGlobal-MT5 16）。',
+      howToFindStep2: '账户密码: 使用开户时设置的 MT4/MT5 交易密码。',
+      howToFindStep3: '只读投资人密码 (推荐): 在 MT4/MT5 客户端点击「工具/设置」→「修改密码」→「修改只读投资人密码」即可生成。',
+      mismatchMt4Alert: '是 MT4 服务器，但当前选择了 MT5 模式。',
+      mismatchMt5Alert: '是 MT5 服务器，但当前选择了 MT4 模式。',
+      switchToMt4: '切换为 MT4',
+      switchToMt5: '切换为 MT5',
     },
     dailyBest: {
       spotlight: '每日点数之星・实盘焦点',
