@@ -1312,6 +1312,9 @@ export const ProfileEditModal: React.FC = () => {
                       if (!res.success) {
                         setDeleteError(res.error || 'Failed to delete account');
                         setIsDeleting(false);
+                      } else {
+                        setShowDeleteConfirm(false);
+                        closeProfileModal();
                       }
                     }}
                     disabled={isDeleting}

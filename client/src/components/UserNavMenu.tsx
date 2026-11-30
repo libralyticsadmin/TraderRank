@@ -395,7 +395,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               )}
             </p>
 
-            {user.username.toLowerCase() === 'zzzemzzz' ? (
+            {(user as any).isBenchmark || (user as any).isProtected ? (
               <div
                 style={{
                   padding: '12px 14px',
@@ -430,7 +430,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     background: 'rgba(0, 0, 0, 0.4)',
-                    border: confirmUsername.trim() === user.username
+                    border: confirmUsername.trim().toLowerCase() === user.username.toLowerCase()
                       ? '1px solid rgba(239, 68, 68, 0.8)'
                       : '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '8px',
@@ -441,6 +441,23 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                     transition: 'border-color 0.2s',
                   }}
                 />
+                {confirmUsername.trim().length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      color: confirmUsername.trim().toLowerCase() === user.username.toLowerCase() ? '#34d399' : '#f59e0b',
+                    }}
+                  >
+                    {confirmUsername.trim().toLowerCase() === user.username.toLowerCase()
+                      ? '✓ Username matches. You can now permanently delete.'
+                      : `Enter "${user.username}" to enable deletion`}
+                  </div>
+                )}
               </div>
             )}
 
@@ -482,7 +499,8 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz') return;
+                  const isProtected = (user as any).isBenchmark || (user as any).isProtected;
+                  if (confirmUsername.trim().toLowerCase() !== user.username.toLowerCase() || isProtected) return;
                   setIsDeleting(true);
                   setDeleteError('');
                   const res = await deleteAccount();
@@ -494,7 +512,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                     setConfirmUsername('');
                   }
                 }}
-                disabled={confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting}
+                disabled={confirmUsername.trim().toLowerCase() !== user.username.toLowerCase() || (user as any).isBenchmark || (user as any).isProtected || isDeleting}
                 style={{
                   padding: '9px 20px',
                   borderRadius: '8px',
@@ -503,12 +521,12 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                   color: '#ffffff',
                   fontSize: '13px',
                   fontWeight: 800,
-                  cursor: (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting) ? 'not-allowed' : 'pointer',
-                  opacity: (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting) ? 0.4 : 1,
+                  cursor: (confirmUsername.trim().toLowerCase() !== user.username.toLowerCase() || (user as any).isBenchmark || (user as any).isProtected || isDeleting) ? 'not-allowed' : 'pointer',
+                  opacity: (confirmUsername.trim().toLowerCase() !== user.username.toLowerCase() || (user as any).isBenchmark || (user as any).isProtected || isDeleting) ? 0.4 : 1,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  boxShadow: (confirmUsername.trim() === user.username && user.username.toLowerCase() !== 'zzzemzzz') ? '0 4px 14px rgba(239, 68, 68, 0.4)' : 'none',
+                  boxShadow: (confirmUsername.trim().toLowerCase() === user.username.toLowerCase() && !(user as any).isBenchmark && !(user as any).isProtected) ? '0 4px 14px rgba(239, 68, 68, 0.4)' : 'none',
                   transition: 'opacity 0.2s, box-shadow 0.2s',
                 }}
               >
