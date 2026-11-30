@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { User, Settings, LogOut, ChevronDown, ShieldCheck, Users, LayoutDashboard } from 'lucide-react';
+import { User, Settings, LogOut, ChevronDown, ShieldCheck, Users, LayoutDashboard, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTranslation } from '../context/LanguageContext.tsx';
 import { TraderAvatar } from './TraderAvatar.tsx';
@@ -16,10 +16,13 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
   onOpenAffiliateModal,
   onOpenMyDashboard,
 }) => {
-  const { user, isAuthenticated, openAuthModal, openProfileModal, logout } = useAuth();
-  const { t } = useTranslation();
+  const { user, isAuthenticated, openAuthModal, openProfileModal, logout, deleteAccount } = useAuth();
+  const { t, language } = useTranslation();
   const { getTraderStats } = useTraderStats();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on outside click
@@ -262,19 +265,210 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               background: 'transparent',
               border: 'none',
               borderRadius: '8px',
-              color: '#f87171',
+              color: '#94a3b8',
               fontSize: '12px',
               fontWeight: 700,
               cursor: 'pointer',
               textAlign: 'left',
               transition: 'background 0.15s',
             }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            <LogOut size={15} color="#94a3b8" />
+            <span>{t.auth.signOutNav}</span>
+          </button>
+
+          <button
+            onClick={() => { setMenuOpen(false); setShowDeleteModal(true); setDeleteError(''); }}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '9px 12px',
+              background: 'transparent',
+              border: 'none',
+              borderRadius: '8px',
+              color: '#ef4444',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              textAlign: 'left',
+              marginTop: '2px',
+              transition: 'background 0.15s',
+            }}
             onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(239, 68, 68, 0.15)')}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            <LogOut size={15} color="#ef4444" />
-            <span>{t.auth.signOutNav}</span>
+            <Trash2 size={15} color="#ef4444" />
+            <span>{language === 'ja' ? 'アカウント削除' : language === 'zh' ? '注销账户' : 'Delete Account'}</span>
           </button>
+        </div>
+      )}
+
+      {showDeleteModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: 'rgba(8, 11, 17, 0.85)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) {
+              setShowDeleteModal(false);
+              setDeleteError('');
+            }
+          }}
+        >
+          <div
+            style={{
+              maxWidth: '460px',
+              width: '100%',
+              background: '#0d131f',
+              border: '1px solid rgba(239, 68, 68, 0.4)',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(239, 68, 68, 0.15)',
+              borderRadius: '16px',
+              padding: '24px',
+              color: '#f8fafc',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#ef4444',
+                }}
+              >
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#f8fafc' }}>
+                  {language === 'ja' ? 'アカウントの完全削除' : language === 'zh' ? '永久注销账户' : 'Permanently Delete Account'}
+                </h3>
+                <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+                  User: <strong style={{ color: '#00F0FF' }}>@{user.username}</strong>
+                </span>
+              </div>
+            </div>
+
+            <p style={{ fontSize: '13px', lineHeight: 1.6, color: '#cbd5e1', margin: '0 0 16px' }}>
+              {language === 'ja' ? (
+                <>
+                  この操作により、プロフィール、連携中のすべてのブローカー口座、認証情報、ランキング履歴が<strong>完全に抹消</strong>されます。
+                  <br />
+                  <span style={{ color: '#fca5a5' }}>
+                    削除後、同じユーザー名やメールアドレスで新規登録が可能になります。この操作は取り消せません。
+                  </span>
+                </>
+              ) : language === 'zh' ? (
+                <>
+                  此操作将<strong>彻底注销</strong>您的 TradeRank 账户，清除个人资料、所有绑定的实盘账户凭证及天梯排位历史。
+                  <br />
+                  <span style={{ color: '#fca5a5' }}>
+                    注销后，该用户名和邮箱将立即可用于重新注册。此操作不可逆。
+                  </span>
+                </>
+              ) : (
+                <>
+                  This will <strong>permanently purge</strong> your profile, disconnect and remove all linked broker credentials, and erase your competitive leaderboard history.
+                  <br />
+                  <span style={{ color: '#fca5a5' }}>
+                    Your username and email will become immediately available for fresh registration. This action cannot be undone.
+                  </span>
+                </>
+              )}
+            </p>
+
+            {deleteError && (
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#f87171',
+                  fontSize: '12px',
+                  marginBottom: '16px',
+                }}
+              >
+                {deleteError}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => { setShowDeleteModal(false); setDeleteError(''); }}
+                disabled={isDeleting}
+                style={{
+                  padding: '9px 18px',
+                  borderRadius: '8px',
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  color: '#cbd5e1',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: isDeleting ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {language === 'ja' ? 'キャンセル' : language === 'zh' ? '取消' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsDeleting(true);
+                  setDeleteError('');
+                  const res = await deleteAccount();
+                  if (!res.success) {
+                    setDeleteError(res.error || 'Failed to delete account');
+                    setIsDeleting(false);
+                  } else {
+                    setShowDeleteModal(false);
+                  }
+                }}
+                disabled={isDeleting}
+                style={{
+                  padding: '9px 20px',
+                  borderRadius: '8px',
+                  background: '#ef4444',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  cursor: isDeleting ? 'wait' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)',
+                }}
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>{language === 'ja' ? '削除中...' : language === 'zh' ? '正在删除...' : 'Deleting Account...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={15} />
+                    <span>{language === 'ja' ? '完全に削除する' : language === 'zh' ? '确认永久注销' : 'Yes, Permanently Delete'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

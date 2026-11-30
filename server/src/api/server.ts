@@ -771,6 +771,19 @@ export function createServer() {
       userProfiles.delete(targetUserId.toLowerCase());
       userProfiles.delete(cleanNoU);
       userProfiles.delete(`u_${cleanNoU}`);
+      const existingCred = authService.getCredential(targetUserId);
+      const targetEmail = existingCred?.email?.toLowerCase();
+      for (const [k, p] of Array.from(userProfiles.entries())) {
+        const kNorm = k.toLowerCase().replace(/^u_/, '');
+        if (
+          kNorm === cleanNoU ||
+          p?.username?.toLowerCase() === cleanNoU ||
+          (authSession.username && p?.username?.toLowerCase() === authSession.username.toLowerCase()) ||
+          (targetEmail && p?.email?.toLowerCase() === targetEmail)
+        ) {
+          userProfiles.delete(k);
+        }
+      }
       await persistUserProfilesToR2();
 
       // 4. Delete user credentials from auth storage

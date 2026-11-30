@@ -336,20 +336,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = async (): Promise<{ success: boolean; error?: string }> => {
     try {
       const token = getStoredAuthToken();
-      if (token) {
-        await fetch('/api/auth/account', {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        }).catch(() => {});
+      if (!token) {
+        logout();
+        return { success: false, error: 'No active session token found' };
+      }
+      const res = await fetch('/api/auth/account', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || `Failed to delete account (HTTP ${res.status})` };
       }
       logout();
       fetchCanonicalStats(true);
       return { success: true };
     } catch (err) {
-      logout();
       return { success: false, error: err instanceof Error ? err.message : 'Error deleting account' };
     }
   };

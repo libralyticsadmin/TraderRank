@@ -363,6 +363,11 @@ export const App: React.FC = () => {
   }, [accounts, positions, user]);
 
   const handleDisconnect = async (accountId: string) => {
+    const acc = accounts.find(a => a.id === accountId);
+    const targetLabel = acc ? `${acc.broker} (${acc.accountNumber})` : 'this account';
+    if (!window.confirm(`Are you sure you want to disconnect ${targetLabel} from TraderRank?`)) {
+      return;
+    }
     try {
       const token = localStorage.getItem('traderank_auth_token_v1');
       const uidQuery = user?.id ? `?userId=${encodeURIComponent(user.id)}` : '';

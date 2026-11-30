@@ -156,4 +156,60 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
       expect(u.avatarSymbol).toBeDefined();
     }
   });
+
+  it('should permanently delete user account via DELETE /api/auth/account and allow fresh re-registration', async () => {
+    const testUsername = `DeleteTest_${Date.now()}`;
+    const testEmail = `${testUsername.toLowerCase()}@example.com`;
+    const testPassword = 'StrongPassword123!';
+
+    // 1. Register fresh user
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: testUsername,
+        email: testEmail,
+        password: testPassword,
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const regBody = await regRes.json();
+    expect(regBody.success).toBe(true);
+    const token = regBody.token;
+
+    // 2. Verify account exists
+    const profRes1 = await fetch(`${baseUrl}/api/auth/profile?username=${testUsername}`);
+    expect(profRes1.status).toBe(200);
+
+    // 3. Delete account
+    const delRes = await fetch(`${baseUrl}/api/auth/account`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    expect(delRes.status).toBe(200);
+    const delBody = await delRes.json();
+    expect(delBody.success).toBe(true);
+
+    // 4. Verify account profile is gone (404)
+    const profRes2 = await fetch(`${baseUrl}/api/auth/profile?username=${testUsername}`);
+    expect(profRes2.status).toBe(404);
+
+    // 5. Verify user can immediately register again with the exact same username
+    const reRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: testUsername,
+        email: testEmail,
+        password: 'NewPassword456!',
+      }),
+    });
+    expect(reRegRes.status).toBe(201);
+    const reRegBody = await reRegRes.json();
+    expect(reRegBody.success).toBe(true);
+    expect(reRegBody.user.username).toBe(testUsername);
+  });
 });

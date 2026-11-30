@@ -211,10 +211,25 @@ export class AuthService {
     }
     if (!cred) return false;
 
-    this.credentials.delete(cred.userId);
-    this.credentials.delete(cred.userId.toLowerCase());
-    this.credentials.delete(cred.email.toLowerCase());
-    this.credentials.delete(cred.username.toLowerCase());
+    const targetUserId = cred.userId.toLowerCase();
+    const targetEmail = cred.email.toLowerCase();
+    const targetUsername = cred.username.toLowerCase();
+    const targetNoU = targetUserId.replace(/^u_/, '');
+
+    for (const [k, c] of Array.from(this.credentials.entries())) {
+      const kNorm = k.toLowerCase();
+      if (
+        kNorm === targetUserId ||
+        kNorm === targetEmail ||
+        kNorm === targetUsername ||
+        kNorm === targetNoU ||
+        c.userId.toLowerCase() === targetUserId ||
+        c.email.toLowerCase() === targetEmail ||
+        c.username.toLowerCase() === targetUsername
+      ) {
+        this.credentials.delete(k);
+      }
+    }
     await this.persistCredentials();
     return true;
   }
