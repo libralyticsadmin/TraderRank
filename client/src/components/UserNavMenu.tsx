@@ -22,6 +22,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
   const { getTraderStats } = useTraderStats();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [confirmUsername, setConfirmUsername] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
@@ -281,7 +282,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
           </button>
 
           <button
-            onClick={() => { setMenuOpen(false); setShowDeleteModal(true); setDeleteError(''); }}
+            onClick={() => { setMenuOpen(false); setConfirmUsername(''); setDeleteError(''); setShowDeleteModal(true); }}
             style={{
               width: '100%',
               display: 'flex',
@@ -324,6 +325,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
           onClick={(e) => {
             if (e.target === e.currentTarget && !isDeleting) {
               setShowDeleteModal(false);
+              setConfirmUsername('');
               setDeleteError('');
             }
           }}
@@ -393,6 +395,55 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               )}
             </p>
 
+            {user.username.toLowerCase() === 'zzzemzzz' ? (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  background: 'rgba(0, 240, 255, 0.1)',
+                  border: '1px solid rgba(0, 240, 255, 0.3)',
+                  color: '#00F0FF',
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                  marginBottom: '16px',
+                }}
+              >
+                🔒 <strong>Protected Benchmark Account:</strong> This verified benchmark competitor cannot be deleted.
+              </div>
+            ) : (
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>
+                  {language === 'ja'
+                    ? `確認のため、ユーザー名（${user.username}）を入力してください：`
+                    : language === 'zh'
+                    ? `请输入您的用户名（${user.username}）以确认注销：`
+                    : `To confirm, please type your username (${user.username}):`}
+                </label>
+                <input
+                  type="text"
+                  value={confirmUsername}
+                  onChange={(e) => setConfirmUsername(e.target.value)}
+                  placeholder={user.username}
+                  disabled={isDeleting}
+                  autoComplete="off"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    background: 'rgba(0, 0, 0, 0.4)',
+                    border: confirmUsername.trim() === user.username
+                      ? '1px solid rgba(239, 68, 68, 0.8)'
+                      : '1px solid rgba(255, 255, 255, 0.15)',
+                    borderRadius: '8px',
+                    color: '#ffffff',
+                    fontSize: '13px',
+                    boxSizing: 'border-box',
+                    outline: 'none',
+                    transition: 'border-color 0.2s',
+                  }}
+                />
+              </div>
+            )}
+
             {deleteError && (
               <div
                 style={{
@@ -412,7 +463,8 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                onClick={() => { setShowDeleteModal(false); setDeleteError(''); }}
+                autoFocus
+                onClick={() => { setShowDeleteModal(false); setConfirmUsername(''); setDeleteError(''); }}
                 disabled={isDeleting}
                 style={{
                   padding: '9px 18px',
@@ -430,6 +482,7 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  if (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz') return;
                   setIsDeleting(true);
                   setDeleteError('');
                   const res = await deleteAccount();
@@ -438,9 +491,10 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                     setIsDeleting(false);
                   } else {
                     setShowDeleteModal(false);
+                    setConfirmUsername('');
                   }
                 }}
-                disabled={isDeleting}
+                disabled={confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting}
                 style={{
                   padding: '9px 20px',
                   borderRadius: '8px',
@@ -449,11 +503,13 @@ export const UserNavMenu: React.FC<UserNavMenuProps> = ({
                   color: '#ffffff',
                   fontSize: '13px',
                   fontWeight: 800,
-                  cursor: isDeleting ? 'wait' : 'pointer',
+                  cursor: (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting) ? 'not-allowed' : 'pointer',
+                  opacity: (confirmUsername.trim() !== user.username || user.username.toLowerCase() === 'zzzemzzz' || isDeleting) ? 0.4 : 1,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)',
+                  boxShadow: (confirmUsername.trim() === user.username && user.username.toLowerCase() !== 'zzzemzzz') ? '0 4px 14px rgba(239, 68, 68, 0.4)' : 'none',
+                  transition: 'opacity 0.2s, box-shadow 0.2s',
                 }}
               >
                 {isDeleting ? (

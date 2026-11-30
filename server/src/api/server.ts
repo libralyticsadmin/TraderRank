@@ -753,6 +753,11 @@ export function createServer() {
     }
 
     const targetUserId = authSession.userId;
+    const cleanNoU = targetUserId.toLowerCase().replace(/^u_/, '');
+    if (cleanNoU === 'zzzemzzz') {
+      console.warn(`[AUTH_DELETE_ACCOUNT] Blocked attempt to delete protected benchmark user: "${authSession.username}" (${targetUserId})`);
+      return res.status(403).json({ success: false, error: 'Benchmark and system showcase accounts cannot be deleted.' });
+    }
     console.log(`[AUTH_DELETE_ACCOUNT] Request to purge user: "${authSession.username}" (${targetUserId})`);
 
     try {

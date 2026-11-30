@@ -212,4 +212,19 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
     expect(reRegBody.success).toBe(true);
     expect(reRegBody.user.username).toBe(testUsername);
   });
+
+  it('should block deletion of protected benchmark account zzZEMZzz with 403', async () => {
+    const zemToken = auth.createSessionToken('u_zzzemzzz', 'zzZEMZzz');
+    const res = await fetch(`${baseUrl}/api/auth/account`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${zemToken}`,
+      },
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.success).toBe(false);
+    expect(body.error).toContain('Benchmark');
+  });
 });
