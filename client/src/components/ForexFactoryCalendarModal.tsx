@@ -243,6 +243,8 @@ export const ForexFactoryCalendarModal: React.FC<ForexFactoryCalendarModalProps>
 
             <button
               onClick={onClose}
+              aria-label="Close economic calendar"
+              title="Close"
               style={{
                 background: 'rgba(255, 255, 255, 0.05)',
                 border: '1px solid var(--border-subtle)',

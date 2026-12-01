@@ -363,8 +363,8 @@ export const LiveTradeBulletin: React.FC<LiveTradeBulletinProps> = ({
               >
                 <Sparkles size={11} /> {getTagLabel(currentTrade)}
               </span>
-              <div className="spotlight-time-tag">
-                <ShieldCheck size={11} color="#0abab5" />
+              <div className="spotlight-time-tag" style={{ whiteSpace: 'nowrap' }}>
+                <ShieldCheck size={11} color="#0abab5" style={{ flexShrink: 0 }} />
                 <span>{currentTrade.timeAgo === 'LIVE OPEN' ? 'LIVE FLOATING • MetaApi' : `${currentTrade.timeAgo} • MetaApi`}</span>
               </div>
             </div>
@@ -547,14 +547,21 @@ export const LiveTradeBulletin: React.FC<LiveTradeBulletinProps> = ({
                       }}
                     />
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {language === 'ja' ? '保有中ポジション' : language === 'zh' ? '实时持仓' : 'Live Open Orders'}
+                      {language === 'ja' ? '保有中' : language === 'zh' ? '实时持仓' : 'Open Orders'}
                     </span>
                   </div>
                   <div className="tabular" style={{ fontSize: '13px', fontWeight: 900, color: '#ffffff', whiteSpace: 'nowrap' }}>
                     {liveOpenCount} {language === 'ja' ? '件' : language === 'zh' ? '笔持仓' : 'Active'}
                   </div>
                   <div style={{ fontSize: '10px', color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {activeTradersCount} {language === 'ja' ? '名の認証トレーダー' : language === 'zh' ? '位认证交易员' : 'Verified Traders'}
+                    {activeTradersCount}{' '}
+                    {language === 'ja'
+                      ? '名の認証トレーダー'
+                      : language === 'zh'
+                      ? '位认证交易员'
+                      : activeTradersCount === 1
+                      ? 'Verified Trader'
+                      : 'Verified Traders'}
                   </div>
                 </button>
 
@@ -587,7 +594,7 @@ export const LiveTradeBulletin: React.FC<LiveTradeBulletinProps> = ({
                   }}
                 >
                   <div style={{ fontSize: '9px', fontWeight: 800, color: '#fbbf24', letterSpacing: '0.4px', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {language === 'ja' ? '本日トップ (UTC)' : language === 'zh' ? '今日榜首 (UTC)' : "Today's Leader (UTC)"}
+                    {language === 'ja' ? '本日トップ' : language === 'zh' ? '今日榜首' : 'Daily Leader'}
                   </div>
                   <div style={{ fontSize: '13px', fontWeight: 900, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {dailyLeader ? dailyLeader.profileName : '—'}
@@ -615,7 +622,7 @@ export const LiveTradeBulletin: React.FC<LiveTradeBulletinProps> = ({
                   }}
                 >
                   <div style={{ fontSize: '9px', fontWeight: 800, color: '#00F0FF', letterSpacing: '0.3px', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {language === 'ja' ? '本日の取引実績 (UTC)' : language === 'zh' ? '今日全场战绩 (UTC)' : "Today's Arena (UTC)"}
+                    {language === 'ja' ? '本日実績 (UTC)' : language === 'zh' ? '今日战绩 (UTC)' : 'Arena (UTC)'}
                   </div>
                   <div
                     className="tabular"
@@ -639,7 +646,7 @@ export const LiveTradeBulletin: React.FC<LiveTradeBulletinProps> = ({
                     </span>
                   </div>
                   <div className="tabular" style={{ fontSize: '10px', fontWeight: 600, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {totalFills.toLocaleString()} {language === 'ja' ? '累計認証約定' : language === 'zh' ? '累计成交' : 'Verified Fills'}
+                    {totalFills.toLocaleString()} {language === 'ja' ? '累計約定' : language === 'zh' ? '累计成交' : 'Total Fills'}
                   </div>
                 </div>
               </div>

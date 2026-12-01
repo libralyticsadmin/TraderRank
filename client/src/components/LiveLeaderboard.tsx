@@ -36,7 +36,7 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
   dailyResult,
   onSelectTrader,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { user } = useAuth();
   const [metric, setMetric] = useState<RankingMetric>('pips');
   const [period, setPeriod] = useState<RankingPeriod>('all_time');
@@ -651,7 +651,11 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
                     </div>
                   ) : (
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '48px' }}>
-                      No active market orders open right now
+                      {language === 'ja'
+                        ? '現在保有中のポジションはありません'
+                        : language === 'zh'
+                        ? '当前暂无活跃持仓订单'
+                        : 'No active market orders open right now'}
                     </div>
                   )}
                 </div>

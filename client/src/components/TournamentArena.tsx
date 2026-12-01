@@ -695,7 +695,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span>{displayTrades} {t.dailyBest.trades}</span>
                       <span>•</span>
-                      <span>{t.dailyBest.winRate}: <strong style={{ color: 'var(--text-main)' }}>{displayWinRate}%</strong></span>
+                      <span>{t.dailyBest.winRate.replace(/[:：]\s*$/, '')}: <strong style={{ color: 'var(--text-main)' }}>{displayWinRate}%</strong></span>
                       <span>•</span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)' }}>DD Risk:</span>

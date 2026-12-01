@@ -1451,6 +1451,8 @@ export const TraderProfileModal: React.FC<TraderProfileModalProps> = ({ trader, 
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Close trader profile"
+                title="Close"
                 style={{
                   width: '36px',
                   height: '36px',

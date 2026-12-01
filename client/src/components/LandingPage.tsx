@@ -338,11 +338,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
             <div>
               <div style={{ fontSize: '11px', color: '#848E9C', marginBottom: '4px', fontWeight: 600 }}>{t.landing.liveBrokersCount}</div>
-              <div style={{ fontSize: '22px', fontWeight: 900, color: '#00DAC6' }}>5 Tier-1 Brokers</div>
+              <div style={{ fontSize: '22px', fontWeight: 900, color: '#00DAC6' }}>
+                {language === 'ja' ? '5社の大手ブローカー' : language === 'zh' ? '5 家顶级经纪商' : '5 Tier-1 Brokers'}
+              </div>
             </div>
             <div>
               <div style={{ fontSize: '11px', color: '#848E9C', marginBottom: '4px', fontWeight: 600 }}>{t.nav.viewOnlyBadge}</div>
-              <div style={{ fontSize: '22px', fontWeight: 900, color: '#FFFFFF' }}>100% Zero-Write</div>
+              <div style={{ fontSize: '22px', fontWeight: 900, color: '#FFFFFF' }}>
+                {language === 'ja' ? '100% 閲覧専用' : language === 'zh' ? '100% 零写入只读' : '100% Zero-Write'}
+              </div>
             </div>
           </div>
         </div>
@@ -660,7 +664,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
                     ) : (
                       <div style={{ fontSize: '11px', color: '#848E9C', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '48px' }}>
-                        No active market orders open right now
+                        {language === 'ja'
+                          ? '現在保有中のポジションはありません'
+                          : language === 'zh'
+                          ? '当前暂无活跃持仓订单'
+                          : 'No active market orders open right now'}
                       </div>
                     )}
                   </div>
@@ -736,7 +744,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(8, 11, 17, 0.7)', marginBottom: '20px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
                 <div style={{ fontSize: '12px', color: '#848E9C' }}>{t.arena.prizePool}</div>
-                <div style={{ fontSize: '24px', fontWeight: 900, color: '#F0B90B' }}>$500 – $1,000 USD <span style={{ fontSize: '14px', color: '#00F0FF' }}>+ 50+ Players</span></div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#F0B90B' }}>$500 – $1,000 USD <span style={{ fontSize: '14px', color: '#00F0FF' }}>{language === 'ja' ? '+ 50名以上参加' : language === 'zh' ? '+ 50+ 参赛者' : '+ 50+ Players'}</span></div>
               </div>
 
               <div style={{ fontSize: '12px', color: '#848E9C', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -767,7 +775,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(8, 11, 17, 0.7)', marginBottom: '20px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
                 <div style={{ fontSize: '12px', color: '#848E9C' }}>{t.arena.prizePool}</div>
-                <div style={{ fontSize: '24px', fontWeight: 900, color: '#F0B90B' }}>$500 – $2,500 USD <span style={{ fontSize: '14px', color: '#00F0FF' }}>+ 50+ Players</span></div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#F0B90B' }}>$500 – $2,500 USD <span style={{ fontSize: '14px', color: '#00F0FF' }}>{language === 'ja' ? '+ 50名以上参加' : language === 'zh' ? '+ 50+ 参赛者' : '+ 50+ Players'}</span></div>
               </div>
 
               <div style={{ fontSize: '12px', color: '#848E9C', display: 'flex', flexDirection: 'column', gap: '6px' }}>
