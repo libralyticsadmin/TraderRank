@@ -33,6 +33,7 @@ import { authService, SessionPayload } from '../services/authService.js';
 import { onboardingService } from '../services/onboardingService.js';
 import { ensureLegacyIdentityMigration, LEGACY_IDENTITIES } from '../services/legacyIdentityMigration.js';
 import { accountHealthService } from '../services/accountHealthService.js';
+import { metaApiPayPerUseService } from '../services/metaApiPayPerUseService.js';
 import { startServiceHealthMonitor, getServiceStatus } from '../services/serviceHealthMonitor.js';
 import { getMetricsSnapshot, instrumentedFetch } from '../utils/externalCall.js';
 import { marketDataSource } from '../market/marketDataSource.js';
@@ -203,6 +204,7 @@ export function createServer() {
   if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
     onboardingService.start();
     accountHealthService.start();
+    metaApiPayPerUseService.start();
     startServiceHealthMonitor();
     // Background cloud sync (request handlers read the store; they don't force syncs)
     const cloudSyncTimer = setInterval(() => {
@@ -721,6 +723,8 @@ export function createServer() {
     }
 
     const token = authService.createSessionToken(user.id, user.username);
+    // Wake any Eco-Sleep broker accounts owned by this user on demand
+    metaApiPayPerUseService.wakeAccountsForUser(user.id).catch(() => {});
     return res.json({
       success: true,
       token,
@@ -1647,6 +1651,10 @@ export function createServer() {
     res.json({ success: true, health: accountHealthService.getSummary() });
   });
 
+  app.get('/api/admin/cost-status', requireAdminAuth, (_req: Request, res: Response) => {
+    res.json({ success: true, cost: metaApiPayPerUseService.getCostSummary() });
+  });
+
   app.get('/api/vault/audit', requireAdminAuth, (_req: Request, res: Response) => {
     const rawLogs = vault.getAuditLogs();
     const sanitizedLogs = rawLogs.map(log => ({
@@ -1727,6 +1735,17 @@ export function createServer() {
       }
 
       if (account.metaApiAccountId) {
+        // If account is in Eco-Sleep, wake it on demand and return waking status cleanly
+        if (account.hibernated || metaApiPayPerUseService.isHibernated(accountId, account.metaApiAccountId)) {
+          const wakeRes = await metaApiPayPerUseService.wakeAccount(accountId);
+          return res.json({
+            success: true,
+            waking: wakeRes.woken,
+            message: 'Waking cloud terminal from Eco-Sleep — fresh trades will sync automatically in ~30 seconds.',
+            account: maskAccountSecrets(account),
+          });
+        }
+        metaApiPayPerUseService.touchAccountActivity(account);
         const [info, positions, trades] = await Promise.all([
           metaApiClient.getAccountInformation(account.metaApiAccountId),
           connector.getActivePositions(accountId),

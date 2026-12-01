@@ -28,6 +28,7 @@ import { PipCalculator } from '../core/pipCalculator.js';
 import { r2Storage } from '../services/r2StorageService.js';
 import { resolveBrokerCurrency } from '../utils/currencyFlow.js';
 import { ensureLegacyIdentityMigration } from '../services/legacyIdentityMigration.js';
+import { metaApiPayPerUseService } from '../services/metaApiPayPerUseService.js';
 
 export { EMERALD_BEAR_AVATAR_URL } from '../core/avatarPresets.js';
 
@@ -379,6 +380,7 @@ export class AccountConnectorService {
     await this.loadTraderUsernamesFromR2();
     await this.loadTraderAvatarsFromR2();
     await this.loadAccountOwnersFromR2();
+    await metaApiPayPerUseService.ensureLoaded();
   }
 
   private async loadTraderUsernamesFromR2(): Promise<void> {
@@ -566,6 +568,7 @@ export class AccountConnectorService {
     await this.loadTraderUsernamesFromR2();
     await this.loadTraderAvatarsFromR2();
     await this.loadAccountOwnersFromR2();
+    await metaApiPayPerUseService.ensureLoaded();
 
     try {
       const provisionedList = await this.metaApiClient.listProvisionedAccountsStrict(true);
@@ -646,6 +649,11 @@ export class AccountConnectorService {
           info?.currency ?? existingAcc?.currency
         );
         const isLiveConnected = p.connectionStatus === 'CONNECTED' && Boolean(info);
+        const hibernationRec = metaApiPayPerUseService.getRecord(accountId, p.id);
+        const isHibernated = Boolean(
+          (p.state === 'UNDEPLOYED' || p.state === 'UNDEPLOYING') &&
+            (hibernationRec?.hibernated || existingAcc?.hibernated)
+        );
         const effectiveBroker: Broker = brokerName;
 
         const tradingAccount: TradingAccount = {
@@ -659,16 +667,19 @@ export class AccountConnectorService {
           integrationType: 'mt_gateway',
           platform: (p.platform?.toUpperCase() === 'MT4' ? 'MT4' : 'MT5') as Platform,
           serverName: p.server,
-          // Reflect the real broker link: DEPLOYED alone does not mean the broker login succeeded.
-          connectionStatus: isLiveConnected
+          // Reflect the real broker link; intentionally Eco-Slept accounts stay healthy with R2 stats.
+          connectionStatus: isLiveConnected || isHibernated
             ? 'CONNECTED'
             : p.connectionStatus === 'DISCONNECTED' ? 'DISCONNECTED' : 'SYNCING',
-          lastError: isLiveConnected
+          hibernated: isHibernated,
+          hibernatedAt: isHibernated ? (hibernationRec?.hibernatedAt || existingAcc?.hibernatedAt) : undefined,
+          hibernatedReason: isHibernated ? (hibernationRec?.hibernatedReason || existingAcc?.hibernatedReason) : undefined,
+          lastError: isLiveConnected || isHibernated
             ? undefined
             : p.connectionStatus === 'DISCONNECTED'
               ? 'Broker login failed or was lost. Re-enter the investor password and verify the server name.'
               : undefined,
-          // Only broker-reported figures; if the broker is unreachable keep the last real snapshot.
+          // Only broker-reported figures; if the broker is unreachable or sleeping keep the last real snapshot.
           balance: info?.balance ?? existingAcc?.balance ?? 0,
           equity: info?.equity ?? existingAcc?.equity ?? 0,
           margin: info?.margin ?? existingAcc?.margin ?? 0,
@@ -676,11 +687,11 @@ export class AccountConnectorService {
           currency: effectiveCurrency,
           leverage: info?.leverage ?? existingAcc?.leverage ?? 0,
           lastConnectedAt: isLiveConnected ? new Date().toISOString() : existingAcc?.lastConnectedAt,
-          disconnectedSince: isLiveConnected ? undefined : existingAcc?.disconnectedSince,
+          disconnectedSince: isLiveConnected || isHibernated ? undefined : existingAcc?.disconnectedSince,
           vaultSecretRef: `ref_meta_${p.id}`,
           metaApiAccountId: p.id,
           lastSyncedAt: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
+          createdAt: existingAcc?.createdAt || new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
 
@@ -712,10 +723,12 @@ export class AccountConnectorService {
           effectiveCurrency
         );
 
-        // Fetch real historical deals directly from MetaApi (with R2 cache fallback if MetaApi is temporarily disconnected)
-        let rawDeals = await this.metaApiClient.getHistoricalDeals(p.id);
+        // Fetch real historical deals directly from MetaApi when awake, or straight from R2 cache when in Eco-Sleep
+        let rawDeals = isHibernated ? [] : await this.metaApiClient.getHistoricalDeals(p.id);
         if (rawDeals && rawDeals.length > 0) {
           this.persistRawDealsToR2(cleanLogin, rawDeals).catch(() => {});
+          const latestTimeMs = Date.parse(rawDeals[rawDeals.length - 1]?.time || '');
+          metaApiPayPerUseService.touchAccountActivity(tradingAccount, Number.isFinite(latestTimeMs) ? latestTimeMs : Date.now());
         } else {
           const cachedFromR2 = await this.loadRawDealsFromR2(cleanLogin);
           if (cachedFromR2.length > 0) {

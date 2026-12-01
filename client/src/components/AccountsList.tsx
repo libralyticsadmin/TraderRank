@@ -228,7 +228,15 @@ export const AccountsList: React.FC<AccountsListProps> = ({ accounts, onDisconne
                         <Zap size={11} style={{ marginRight: '3px' }} /> MetaApi Cloud
                       </span>
                     )}
-                    {acc.connectionStatus === 'CONNECTED' ? (
+                    {acc.hibernated ? (
+                      <span
+                        className="status-pill"
+                        style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        title="Eco-Sleep saves cloud costs while markets are closed or account is idle. Your verified rank and trade history remain live — click Sync to wake immediately."
+                      >
+                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34d399' }}></span> Eco-Sleep (Synced)
+                      </span>
+                    ) : acc.connectionStatus === 'CONNECTED' ? (
                       <span className="status-pill status-connected" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <span className="status-dot"></span> {t.accounts.activeFeed || 'Online'}
                       </span>

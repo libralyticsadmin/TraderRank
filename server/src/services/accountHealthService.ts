@@ -15,6 +15,7 @@ import { MetaApiClient } from '../workers/metaApiClient.js';
 import { AccountConnectorService } from '../connector/accountConnector.js';
 import { LeaderboardService } from './leaderboardService.js';
 import { alertService } from './alertService.js';
+import { metaApiPayPerUseService } from './metaApiPayPerUseService.js';
 
 export const STALE_AFTER_MS = 15 * 60 * 1000;
 export const REMOVE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -107,6 +108,19 @@ export class AccountHealthService {
   }
 
   private async checkAccount(acc: TradingAccount, now: number, leaderboard: LeaderboardService): Promise<void> {
+    // Intentionally hibernated (Eco-Sleep) accounts save MetaApi hourly costs while keeping R2 stats live
+    if (acc.hibernated || metaApiPayPerUseService.isHibernated(acc.id, acc.metaApiAccountId)) {
+      const rec = metaApiPayPerUseService.getRecord(acc.id, acc.metaApiAccountId);
+      acc.hibernated = true;
+      acc.hibernatedAt = rec?.hibernatedAt || acc.hibernatedAt;
+      acc.hibernatedReason = rec?.hibernatedReason || acc.hibernatedReason;
+      acc.connectionStatus = 'CONNECTED';
+      acc.lastError = undefined;
+      acc.disconnectedSince = undefined;
+      leaderboard.setAccountHealth(acc.id, 'ACTIVE');
+      return;
+    }
+
     const state = await this.metaApi.getAccountState(acc.metaApiAccountId!);
     if (!state) return; // MetaApi unreachable: no evidence either way, keep current status
 

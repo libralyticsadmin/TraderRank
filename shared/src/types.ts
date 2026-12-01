@@ -35,6 +35,10 @@ export interface TradingAccount {
   lastConnectedAt?: string;
   /** When the broker link was first seen disconnected in the current incident. */
   disconnectedSince?: string;
+  /** True when intentionally undeployed on MetaApi to save hourly pay-per-use costs (cached R2 stats remain live). */
+  hibernated?: boolean;
+  hibernatedAt?: string;
+  hibernatedReason?: 'WEEKEND_MARKET_CLOSED' | 'IDLE_COST_SAVING' | 'MANUAL';
   balance: number;
   equity: number;
   margin: number;
