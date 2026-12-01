@@ -26,11 +26,63 @@ export class TournamentService {
   }
 
   private static readonly STATE_R2_KEY = 'tournaments/state.json';
+  private loadPromise: Promise<void>;
 
   private constructor() {
     this.riskGovernor = RiskGovernor.getInstance();
     this.initializeDefaultTournaments();
-    this.loadStateFromR2().catch(() => {});
+    this.loadPromise = this.loadStateFromR2().catch(() => {});
+  }
+
+  public async ensureLoaded(): Promise<void> {
+    await this.loadPromise;
+  }
+
+  public removeUser(userId: string): boolean {
+    const cleanTarget = String(userId || '').trim().toLowerCase().replace(/^u_/, '');
+    if (!cleanTarget) return false;
+    let changed = false;
+    for (const t of this.tournaments.values()) {
+      const before = t.standings.length;
+      t.standings = t.standings
+        .filter(s => String(s.userId || '').trim().toLowerCase().replace(/^u_/, '') !== cleanTarget)
+        .map((s, idx) => ({ ...s, rank: idx + 1 }));
+      if (t.standings.length !== before) {
+        t.participantCount = t.standings.length;
+        const minReq = t.minParticipantsToStart ?? 50;
+        if (t.status !== 'COMPLETED') {
+          t.status = t.participantCount >= minReq ? 'ACTIVE' : 'UPCOMING';
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.persistStateToR2();
+    }
+    return changed;
+  }
+
+  public pruneOrphanedParticipants(isValidUser: (userId: string) => boolean): number {
+    let removed = 0;
+    for (const t of this.tournaments.values()) {
+      const before = t.standings.length;
+      t.standings = t.standings
+        .filter(s => isValidUser(s.userId))
+        .map((s, idx) => ({ ...s, rank: idx + 1 }));
+      const diff = before - t.standings.length;
+      if (diff > 0) {
+        removed += diff;
+        t.participantCount = t.standings.length;
+        const minReq = t.minParticipantsToStart ?? 50;
+        if (t.status !== 'COMPLETED') {
+          t.status = t.participantCount >= minReq ? 'ACTIVE' : 'UPCOMING';
+        }
+      }
+    }
+    if (removed > 0) {
+      this.persistStateToR2();
+    }
+    return removed;
   }
 
   private async loadStateFromR2(): Promise<void> {

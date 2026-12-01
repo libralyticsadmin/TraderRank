@@ -569,6 +569,22 @@ export function createServer() {
       if (dirtyProfiles) {
         await persistUserProfilesToR2();
       }
+
+      // Auto-scrub orphaned tournament standings for deleted users
+      await tournamentService.ensureLoaded();
+      const prunedTourney = tournamentService.pruneOrphanedParticipants(uid => {
+        const cleanNoU = String(uid || '').trim().toLowerCase().replace(/^u_/, '');
+        if (isProtectedBenchmarkUser(uid)) return true;
+        return Boolean(
+          userProfiles.has(uid) ||
+          authService.getCredential(uid) ||
+          authService.getCredential(cleanNoU) ||
+          authService.getCredential(`u_${cleanNoU}`)
+        );
+      });
+      if (prunedTourney > 0) {
+        console.log(`[BOOT] Pruned ${prunedTourney} orphaned tournament participant(s) without valid user records`);
+      }
     } catch (err) {
       console.warn('[server] Warning: Could not load user profiles from R2:', err);
     }
@@ -923,8 +939,9 @@ export function createServer() {
       // 4. Delete user credentials from auth storage
       await authService.deleteUser(targetUserId);
 
-      // 5. Invalidate leaderboards and caches
+      // 5. Invalidate leaderboards, tournaments and caches
       leaderboard.removeTrader(targetUserId);
+      tournamentService.removeUser(targetUserId);
       invalidateCanonicalStatsCache();
 
       console.log(`[AUTH_DELETE_ACCOUNT_SUCCESS] User purged: ${targetUserId}`);
