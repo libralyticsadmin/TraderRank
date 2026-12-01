@@ -193,6 +193,16 @@ export class AccountConnectorService {
       }
     }
 
+    // 1c. Per-user account limit guard (Strict Pay-Per-Use default: 1 trading account per user)
+    const limitCheck = this.checkUserAccountLimit(userId, accountNumber);
+    if (!limitCheck.allowed) {
+      const err = new Error(
+        `Each user can connect up to ${limitCheck.maxPerUser} trading account${limitCheck.maxPerUser === 1 ? '' : 's'}. Please disconnect your existing account first to connect a different one.`
+      );
+      (err as Error & { code?: string }).code = 'ACCOUNT_LIMIT_REACHED';
+      throw err;
+    }
+
     // 2. Encrypt in Secrets Vault
     const vaultSecretRef = await this.vault.storeSecret('AccountConnectorService', creds);
 
@@ -335,6 +345,30 @@ export class AccountConnectorService {
   public static isSyntheticOwnerId(userId?: string | null): boolean {
     const id = String(userId || '').trim().toLowerCase();
     return !id || id === 'usr_live_meta' || id.startsWith('usr_meta_');
+  }
+
+  /**
+   * Checks whether `userId` is allowed to connect `accountLogin` under METAAPI_MAX_ACCOUNTS_PER_USER
+   * (defaults to 1). Reconnecting/updating the same login is always permitted.
+   */
+  public checkUserAccountLimit(
+    userId: string,
+    accountLogin?: string
+  ): { allowed: boolean; currentCount: number; maxPerUser: number } {
+    const maxPerUser = metaApiPayPerUseService.getMaxAccountsPerUser();
+    if (maxPerUser <= 0) {
+      return { allowed: true, currentCount: 0, maxPerUser };
+    }
+    const cleanLogin = String(accountLogin || '').replace(/^TraderRank-/i, '').trim();
+    const ownedAccounts = this.getAccounts(userId).filter(a => a.connectionStatus !== 'DISCONNECTED');
+    const otherAccounts = cleanLogin
+      ? ownedAccounts.filter(a => String(a.accountNumber || '').replace(/^TraderRank-/i, '').trim() !== cleanLogin)
+      : ownedAccounts;
+    return {
+      allowed: otherAccounts.length < maxPerUser,
+      currentCount: otherAccounts.length,
+      maxPerUser,
+    };
   }
 
   /**

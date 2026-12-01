@@ -90,7 +90,7 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(acc.connectionStatus).toBe('CONNECTED');
   });
 
-  it('auto-sleeps on Forex weekend when 0 open positions, keeps active open positions awake, and auto-wakes Sunday open', async () => {
+  it('auto-sleeps on Forex weekend when 0 open positions, keeps active open positions awake, and stays asleep Sunday unless METAAPI_AUTO_WAKE_SUNDAY=true', async () => {
     const connector = AccountConnectorService.getInstance();
     const fxIdle = makeAccount({ id: 'acc_fx', metaApiAccountId: 'meta_fx', createdAt: '2026-12-03T00:00:00.000Z' });
     const cryptoOpen = makeAccount({ id: 'acc_btc', metaApiAccountId: 'meta_btc', createdAt: '2026-12-03T00:00:00.000Z' });
@@ -110,12 +110,23 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(fxIdle.hibernatedReason).toBe('WEEKEND_MARKET_CLOSED');
     expect(cryptoOpen.hibernated).toBeFalsy();
 
-    // Sunday 22:00 UTC -> fxIdle wakes automatically for Asian open
+    // Sunday 22:00 UTC (Strict Pay-Per-Use default) -> stays asleep until manual Sync!
     const sunOpen = Date.parse('2026-12-06T22:00:00.000Z');
-    const resSun = await service.evaluateAll(sunOpen);
-    expect(resSun.woken).toBe(1);
-    expect(deploySpy).toHaveBeenCalledWith('meta_fx');
-    expect(fxIdle.hibernated).toBe(false);
+    const resSunDefault = await service.evaluateAll(sunOpen);
+    expect(resSunDefault.woken).toBe(0);
+    expect(deploySpy).not.toHaveBeenCalled();
+    expect(fxIdle.hibernated).toBe(true);
+
+    // When explicitly opted in via METAAPI_AUTO_WAKE_SUNDAY=true -> auto-wakes on Sunday open
+    process.env.METAAPI_AUTO_WAKE_SUNDAY = 'true';
+    try {
+      const resSunOptIn = await service.evaluateAll(sunOpen);
+      expect(resSunOptIn.woken).toBe(1);
+      expect(deploySpy).toHaveBeenCalledWith('meta_fx');
+      expect(fxIdle.hibernated).toBe(false);
+    } finally {
+      delete process.env.METAAPI_AUTO_WAKE_SUNDAY;
+    }
   });
 
   it('wakes sleeping accounts on demand and prevents AccountHealthService from penalizing Eco-Sleep accounts', async () => {
@@ -206,5 +217,28 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(undeploySpy).toHaveBeenCalledTimes(1);
     expect(undeploySpy).toHaveBeenCalledWith('meta_zombie_99');
     expect(service.getCostSummary().orphanUndeployedCount).toBe(1);
+  });
+
+  it('enforces Strict Pay-Per-Use defaults: 1 account per user (allowing same-login reconnect) and wakeOnLogin=false', () => {
+    const connector = AccountConnectorService.getInstance();
+    expect(service.isWakeOnLoginEnabled()).toBe(false);
+    expect(service.isSundayAutoWakeEnabled()).toBe(false);
+    expect(service.getMaxAccountsPerUser()).toBe(1);
+
+    const existingAcc = makeAccount({ id: 'acc_user_1', userId: 'u_strict_1', accountNumber: '11223344' });
+    vi.spyOn(connector, 'getAccounts').mockImplementation(uid => (uid === 'u_strict_1' ? [existingAcc] : []));
+
+    // Connecting a DIFFERENT trading account for the same user is blocked
+    const secondAcc = connector.checkUserAccountLimit('u_strict_1', '99887766');
+    expect(secondAcc.allowed).toBe(false);
+    expect(secondAcc.maxPerUser).toBe(1);
+
+    // Reconnecting / updating credentials for the SAME login is allowed
+    const sameAcc = connector.checkUserAccountLimit('u_strict_1', '11223344');
+    expect(sameAcc.allowed).toBe(true);
+
+    // A different user can still connect their own 1st account
+    const otherUser = connector.checkUserAccountLimit('u_strict_2', '99887766');
+    expect(otherUser.allowed).toBe(true);
   });
 });

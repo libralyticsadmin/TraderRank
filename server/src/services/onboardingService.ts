@@ -179,6 +179,23 @@ export class OnboardingService {
 
     const targetLogin = String(login || '').trim();
     const targetServer = String(serverName || '').trim().toLowerCase();
+
+    // Enforce per-user account limit (Strict Pay-Per-Use default: 1 trading account per user)
+    const limitCheck = connector.checkUserAccountLimit(userId, targetLogin);
+    const otherActiveJobs = Array.from(this.jobs.values()).filter(
+      j =>
+        AccountConnectorService.isSameOwner(j.userId, userId) &&
+        String(j.login).trim() !== targetLogin &&
+        (j.status === 'PROVISIONING' || j.status === 'CONNECTING')
+    );
+    if (!limitCheck.allowed || (limitCheck.maxPerUser > 0 && limitCheck.currentCount + otherActiveJobs.length >= limitCheck.maxPerUser)) {
+      const err = new Error(
+        `Each user can connect up to ${limitCheck.maxPerUser} trading account${limitCheck.maxPerUser === 1 ? '' : 's'}. Please disconnect your existing account first to connect a different one.`
+      );
+      (err as Error & { code?: string }).code = 'ACCOUNT_LIMIT_REACHED';
+      throw err;
+    }
+
     const existing = Array.from(this.jobs.values()).find(
       j => AccountConnectorService.isSameOwner(j.userId, userId) &&
         String(j.login).trim() === targetLogin &&

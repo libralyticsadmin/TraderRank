@@ -727,8 +727,10 @@ export function createServer() {
     }
 
     const token = authService.createSessionToken(user.id, user.username);
-    // Wake any Eco-Sleep broker accounts owned by this user on demand
-    metaApiPayPerUseService.wakeAccountsForUser(user.id).catch(() => {});
+    // Strict Pay-Per-Use: only wake sleeping accounts on login if METAAPI_WAKE_ON_LOGIN=true (default: false -> wake only on Connect or manual Sync)
+    if (metaApiPayPerUseService.isWakeOnLoginEnabled()) {
+      metaApiPayPerUseService.wakeAccountsForUser(user.id).catch(() => {});
+    }
     return res.json({
       success: true,
       token,
@@ -1151,7 +1153,8 @@ export function createServer() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
-      return res.status(code === 'ACCOUNT_OWNED_BY_OTHER' ? 409 : 400).json({ success: false, error: msg });
+      const status = code === 'ACCOUNT_OWNED_BY_OTHER' || code === 'ACCOUNT_LIMIT_REACHED' ? 409 : 400;
+      return res.status(status).json({ success: false, error: msg, ...(code ? { code } : {}) });
     }
   });
 

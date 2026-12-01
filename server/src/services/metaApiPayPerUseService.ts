@@ -50,6 +50,9 @@ export interface PayPerUseCostSummary {
   weekendSleepEnabled: boolean;
   isWeekendWindow: boolean;
   maxDeployedAccounts: number;
+  maxAccountsPerUser: number;
+  wakeOnLoginEnabled: boolean;
+  sundayAutoWakeEnabled: boolean;
   deployedCount: number;
   sleepingCount: number;
   orphanUndeployedCount: number;
@@ -128,6 +131,24 @@ export class MetaApiPayPerUseService {
     return 10;
   }
 
+  /** Max connected MetaApi trading accounts per registered user (0 = unlimited). Defaults to 1. */
+  public getMaxAccountsPerUser(): number {
+    if (process.env.METAAPI_MAX_ACCOUNTS_PER_USER === undefined) return 1;
+    const raw = Number(process.env.METAAPI_MAX_ACCOUNTS_PER_USER);
+    if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+    return 1;
+  }
+
+  /** Strict Pay-Per-Use default: do NOT wake MetaApi containers on user login (only on Connect or manual Sync). */
+  public isWakeOnLoginEnabled(): boolean {
+    return process.env.METAAPI_WAKE_ON_LOGIN === 'true';
+  }
+
+  /** Strict Pay-Per-Use default: do NOT auto-wake weekend-slept accounts on Sunday open (wake only on manual Sync). */
+  public isSundayAutoWakeEnabled(): boolean {
+    return process.env.METAAPI_AUTO_WAKE_SUNDAY === 'true';
+  }
+
   /**
    * Forex weekend market closure window:
    * Friday 22:05 UTC -> Sunday 21:55 UTC (~47h 50m).
@@ -189,7 +210,7 @@ export class MetaApiPayPerUseService {
     );
     this.timer.unref?.();
     console.log(
-      `[PayPerUse] MetaApi cost optimizer active (idleSleep=${this.getIdleSleepHours()}h, weekendSleep=${this.isWeekendSleepEnabled()}, maxDeployed=${this.getMaxDeployedAccounts() || 'unlimited'})`
+      `[PayPerUse] MetaApi cost optimizer active (idleSleep=${this.getIdleSleepHours()}h, weekendSleep=${this.isWeekendSleepEnabled()}, maxDeployed=${this.getMaxDeployedAccounts() || 'unlimited'}, maxPerUser=${this.getMaxAccountsPerUser() || 'unlimited'}, wakeOnLogin=${this.isWakeOnLoginEnabled()}, sundayAutoWake=${this.isSundayAutoWakeEnabled()})`
     );
   }
 
@@ -476,9 +497,9 @@ export class MetaApiPayPerUseService {
           this.metaIdToAccountId.set(acc.metaApiAccountId!, acc.id);
         }
 
-        // Case A: Currently sleeping -> wake automatically when Forex weekend ends (for weekend-slept accounts only)
+        // Case A: Currently sleeping -> stay asleep unless METAAPI_AUTO_WAKE_SUNDAY=true explicitly enables Sunday auto-wake
         if (rec.hibernated) {
-          if (!isWeekend && rec.hibernatedReason === 'WEEKEND_MARKET_CLOSED') {
+          if (this.isSundayAutoWakeEnabled() && !isWeekend && rec.hibernatedReason === 'WEEKEND_MARKET_CLOSED') {
             const res = await this.wakeAccount(acc.id, nowMs);
             if (res.woken) woken++;
           }
@@ -621,6 +642,9 @@ export class MetaApiPayPerUseService {
       weekendSleepEnabled: this.isWeekendSleepEnabled(),
       isWeekendWindow: MetaApiPayPerUseService.isForexWeekendWindow(nowMs),
       maxDeployedAccounts: this.getMaxDeployedAccounts(),
+      maxAccountsPerUser: this.getMaxAccountsPerUser(),
+      wakeOnLoginEnabled: this.isWakeOnLoginEnabled(),
+      sundayAutoWakeEnabled: this.isSundayAutoWakeEnabled(),
       deployedCount,
       sleepingCount,
       orphanUndeployedCount: this.orphanUndeployedCount,

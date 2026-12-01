@@ -125,9 +125,26 @@ export const AccountsList: React.FC<AccountsListProps> = ({ accounts, onDisconne
             <Lock size={10} /> Isolated & Private
           </span>
         </h3>
-        <button className="btn-secondary" onClick={onOpenWizard} style={{ padding: '6px 12px', fontSize: '13px' }}>
-          {t.accounts.addAccount.trim().startsWith('+') ? t.accounts.addAccount : `+ ${t.accounts.addAccount}`}
-        </button>
+        {visibleAccounts.length >= 1 && disconnectedAccounts.length === 0 ? (
+          <span
+            style={{
+              fontSize: '12px',
+              color: 'var(--text-muted)',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid var(--border-subtle)',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              fontWeight: 600,
+            }}
+            title="1 connected trading account per user. Disconnect your current account first to connect a different one."
+          >
+            1 / 1 Account Linked
+          </span>
+        ) : (
+          <button className="btn-secondary" onClick={onOpenWizard} style={{ padding: '6px 12px', fontSize: '13px' }}>
+            {t.accounts.addAccount.trim().startsWith('+') ? t.accounts.addAccount : `+ ${t.accounts.addAccount}`}
+          </button>
+        )}
       </div>
 
       {(pendingJobs.length > 0 || disconnectedAccounts.length > 0) && (
