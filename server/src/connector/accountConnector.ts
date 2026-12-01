@@ -93,7 +93,7 @@ export class AccountConnectorService {
   private rawDealsCache = new Map<string, MetaApiDeal[]>();
   private lastDealSyncAt = new Map<string, number>();
   private lastDealCursorTime = new Map<string, string>();
-  private static readonly DEAL_SYNC_TTL_MS = 15_000;
+  private static readonly DEAL_SYNC_TTL_MS = 60_000;
 
   constructor() {
     this.initWorkerEventWiring();
@@ -723,12 +723,31 @@ export class AccountConnectorService {
           effectiveCurrency
         );
 
-        // Fetch real historical deals directly from MetaApi when awake, or straight from R2 cache when in Eco-Sleep
-        let rawDeals = isHibernated ? [] : await this.metaApiClient.getHistoricalDeals(p.id);
+        // Fetch real historical deals directly from MetaApi when awake (incremental delta after initial load),
+        // or straight from R2 cache when in Eco-Sleep (0 MetaApi calls).
+        let rawDeals: MetaApiDeal[] = [];
+        if (!isHibernated) {
+          const cachedRaw = this.rawDealsCache.get(accountId);
+          const lastCursor = this.lastDealCursorTime.get(accountId);
+          if (cachedRaw && cachedRaw.length > 0 && lastCursor) {
+            const deltaStart = new Date(new Date(lastCursor).getTime() - 86400 * 1000).toISOString();
+            const deltaDeals = await this.metaApiClient.getHistoricalDeals(p.id, deltaStart);
+            const byId = new Map<string, MetaApiDeal>();
+            for (const d of cachedRaw) byId.set(d.id, d);
+            for (const d of deltaDeals) byId.set(d.id, d);
+            rawDeals = Array.from(byId.values()).sort(
+              (a, b) => Date.parse(a.time || '') - Date.parse(b.time || '')
+            );
+          } else {
+            rawDeals = await this.metaApiClient.getHistoricalDeals(p.id);
+          }
+        }
         if (rawDeals && rawDeals.length > 0) {
           this.persistRawDealsToR2(cleanLogin, rawDeals).catch(() => {});
           const latestTimeMs = Date.parse(rawDeals[rawDeals.length - 1]?.time || '');
-          metaApiPayPerUseService.touchAccountActivity(tradingAccount, Number.isFinite(latestTimeMs) ? latestTimeMs : Date.now());
+          if (Number.isFinite(latestTimeMs)) {
+            metaApiPayPerUseService.touchAccountActivity(tradingAccount, latestTimeMs);
+          }
         } else {
           const cachedFromR2 = await this.loadRawDealsFromR2(cleanLogin);
           if (cachedFromR2.length > 0) {
@@ -757,7 +776,7 @@ export class AccountConnectorService {
           const tournamentService = TournamentService.getInstance();
           const balance = Number(tradingAccount.balance || 0);
           const equity = Number(tradingAccount.equity ?? balance);
-          const activePositions = await this.getActivePositions(accountId).catch(() => []);
+          const activePositions = isHibernated ? [] : await this.getActivePositions(accountId).catch(() => []);
           const floatingPips = activePositions.reduce((sum, p) => sum + Number(p.profitPips || 0), 0);
           tournamentService.syncUserTradesAcrossJoinedTournaments({
             userId,
@@ -778,6 +797,10 @@ export class AccountConnectorService {
 
   public async getActivePositions(accountId: string): Promise<CanonicalPosition[]> {
     const account = this.accounts.get(accountId);
+    // Eco-Sleep accounts are intentionally undeployed (0 open positions) -> 0 MetaApi calls
+    if (account?.hibernated || metaApiPayPerUseService.isHibernated(accountId, account?.metaApiAccountId)) {
+      return [];
+    }
     if (account?.metaApiAccountId) {
       try {
         const metaPositions = await this.metaApiClient.getPositions(account.metaApiAccountId);
@@ -963,6 +986,23 @@ export class AccountConnectorService {
    */
   public async syncAndGetAccountTrades(accountId: string, forceRefresh = false): Promise<CanonicalTrade[]> {
     const account = this.accounts.get(accountId);
+    const isHibernated = Boolean(
+      account?.hibernated || metaApiPayPerUseService.isHibernated(accountId, account?.metaApiAccountId)
+    );
+    if (!forceRefresh && isHibernated) {
+      const existing = this.tradesStorage.get(accountId);
+      if (existing && existing.length > 0) return existing;
+      if (account?.accountNumber) {
+        const cachedFromR2 = await this.loadRawDealsFromR2(String(account.accountNumber).trim());
+        if (cachedFromR2.length > 0) {
+          this.rawDealsCache.set(accountId, cachedFromR2);
+          const trades = this.processRawDealsToTrades(accountId, cachedFromR2);
+          this.tradesStorage.set(accountId, trades);
+          return trades;
+        }
+      }
+      return [];
+    }
     if (account?.metaApiAccountId && !account.metaApiAccountId.startsWith('mock_') && this.metaApiClient.hasToken()) {
       const existingTrades = this.tradesStorage.get(accountId);
       const lastSync = this.lastDealSyncAt.get(accountId) || 0;
@@ -1249,6 +1289,16 @@ export class AccountConnectorService {
     // Deprovision worker
     await this.orchestrator.deprovisionAccount(accountId);
 
+    // Stop MetaApi cloud billing immediately (delete on purge -> $0.00/hr; undeploy on soft disconnect)
+    if (account.metaApiAccountId && !account.metaApiAccountId.startsWith('mock_') && this.metaApiClient.hasToken()) {
+      if (purge) {
+        await this.metaApiClient.deleteAccount(account.metaApiAccountId).catch(() => false);
+      } else {
+        await this.metaApiClient.undeployAccount(account.metaApiAccountId).catch(() => false);
+      }
+      await metaApiPayPerUseService.removeRecord(accountId, account.metaApiAccountId).catch(() => {});
+    }
+
     account.connectionStatus = 'DISCONNECTED';
     account.updatedAt = new Date().toISOString();
 
@@ -1354,6 +1404,10 @@ export class AccountConnectorService {
     for (const [accId, acc] of Array.from(this.accounts.entries())) {
       const accNum = String(acc.accountNumber || '').replace(/^TraderRank-/i, '').trim();
       if (accNum === clean || accId === `acc_meta_${clean}`) {
+        if (acc.metaApiAccountId && !acc.metaApiAccountId.startsWith('mock_') && this.metaApiClient.hasToken()) {
+          await this.metaApiClient.deleteAccount(acc.metaApiAccountId).catch(() => false);
+          await metaApiPayPerUseService.removeRecord(accId, acc.metaApiAccountId).catch(() => {});
+        }
         this.accounts.delete(accId);
         this.tradesStorage.delete(accId);
         this.rawDealsCache.delete(accId);

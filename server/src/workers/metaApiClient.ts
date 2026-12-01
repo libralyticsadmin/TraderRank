@@ -791,7 +791,7 @@ export class MetaApiClient {
     if (!this.hasToken() || !metaApiAccountId || typeof metaApiAccountId !== 'string' || metaApiAccountId.startsWith('mock_')) return [];
 
     const cached = this.positionsCache.get(metaApiAccountId);
-    if (cached && Date.now() - cached.fetchedAt < 3000) {
+    if (cached && Date.now() - cached.fetchedAt < 15_000) {
       return cached.positions;
     }
 

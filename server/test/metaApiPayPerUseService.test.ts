@@ -66,7 +66,7 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(MetaApiPayPerUseService.isForexWeekendWindow(Date.parse('2026-12-06T22:00:00.000Z'))).toBe(false);
   });
 
-  it('auto-sleeps idle accounts after 24h inactivity and respects 6h anti-thrash cooldown', async () => {
+  it('auto-sleeps idle accounts after 8h default inactivity and respects 6h anti-thrash cooldown', async () => {
     const connector = AccountConnectorService.getInstance();
     const acc = makeAccount({ createdAt: '2026-12-01T00:00:00.000Z' });
     vi.spyOn(connector, 'getAllAccountRecords').mockReturnValue([acc]);
@@ -80,9 +80,9 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(r1.slept).toBe(0);
     expect(undeploySpy).not.toHaveBeenCalled();
 
-    // 25 hours later (Wednesday 01:00 UTC) -> idle > 24h, should Eco-Sleep!
-    const t25h = Date.parse('2026-12-02T01:00:00.000Z');
-    const r2 = await service.evaluateAll(t25h);
+    // 9 hours later -> idle > 8h default (and > 6h anti-thrash), should Eco-Sleep!
+    const t9h = Date.parse('2026-12-01T09:00:00.000Z');
+    const r2 = await service.evaluateAll(t9h);
     expect(r2.slept).toBe(1);
     expect(undeploySpy).toHaveBeenCalledWith('meta_ppu_1');
     expect(acc.hibernated).toBe(true);
@@ -143,5 +143,68 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(wokenCount).toBe(1);
     expect(deploySpy).toHaveBeenCalledWith('meta_ppu_1');
     expect(acc.hibernated).toBe(false);
+  });
+
+  it('enforces deployed account cap by reclaiming the oldest idle account before rejecting', async () => {
+    const prevCap = process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS;
+    process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS = '2';
+    try {
+      const connector = AccountConnectorService.getInstance();
+      const oldIdle = makeAccount({ id: 'acc_old', metaApiAccountId: 'meta_old', createdAt: '2026-12-01T00:00:00.000Z' });
+      const activeOpen = makeAccount({ id: 'acc_act', metaApiAccountId: 'meta_act', createdAt: '2026-12-01T00:00:00.000Z' });
+
+      vi.spyOn(connector, 'getAllAccountRecords').mockReturnValue([oldIdle, activeOpen]);
+      vi.spyOn(connector, 'getActivePositions').mockImplementation(async id =>
+        id === 'acc_act' ? [{ id: 'p1', accountId: 'acc_act', symbol: 'XAUUSD' } as any] : []
+      );
+
+      const now = Date.parse('2026-12-01T10:00:00.000Z');
+      // 2 deployed accounts at cap=2 -> automatically sleeps oldIdle to free a slot
+      const res1 = await service.ensureDeployedCapacity(undefined, now);
+      expect(res1.allowed).toBe(true);
+      expect(res1.freedAccountId).toBe('acc_old');
+      expect(oldIdle.hibernated).toBe(true);
+      expect(oldIdle.hibernatedReason).toBe('CAPACITY_RECLAIM');
+
+      // If all deployed accounts have open positions, cap blocks cleanly
+      const activeOpen2 = makeAccount({ id: 'acc_act2', metaApiAccountId: 'meta_act2', createdAt: '2026-12-01T00:00:00.000Z' });
+      vi.spyOn(connector, 'getAllAccountRecords').mockReturnValue([activeOpen, activeOpen2]);
+      vi.spyOn(connector, 'getActivePositions').mockResolvedValue([{ id: 'p2', accountId: 'acc_act2', symbol: 'EURUSD' } as any]);
+
+      const res2 = await service.ensureDeployedCapacity(undefined, now);
+      expect(res2.allowed).toBe(false);
+      expect(res2.deployedCount).toBe(2);
+      expect(res2.maxDeployed).toBe(2);
+    } finally {
+      if (prevCap === undefined) delete process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS;
+      else process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS = prevCap;
+    }
+  });
+
+  it('auto-undeploys orphaned zombie MetaApi accounts while protecting owned accounts', async () => {
+    const connector = AccountConnectorService.getInstance();
+    const owned = makeAccount({ id: 'acc_owned', metaApiAccountId: 'meta_owned', accountNumber: '342186831' });
+    vi.spyOn(connector, 'getAllAccountRecords').mockReturnValue([owned]);
+    vi.spyOn(connector, 'getAllAccountOwners').mockReturnValue([
+      { userId: 'u_ppu_1', broker: 'XM', accountNumber: '342186831', connectedAt: '2026-12-01T00:00:00.000Z', status: 'CONNECTED' },
+    ]);
+
+    const listSpy = vi.fn().mockResolvedValue([
+      { id: 'meta_owned', login: '342186831', server: 'XMGlobal-MT5 10', platform: 'mt5', type: 'cloud-g2', state: 'DEPLOYED', connectionStatus: 'CONNECTED' },
+      { id: 'meta_zombie_99', login: '999999999', server: 'XMGlobal-MT5 10', platform: 'mt5', type: 'cloud-g2', state: 'DEPLOYED', connectionStatus: 'CONNECTED' },
+    ]);
+    service.setMetaApiClient({
+      hasToken: () => true,
+      listProvisionedAccountsStrict: listSpy,
+      undeployAccount: undeploySpy,
+      deployAccount: deploySpy,
+      invalidateAccountListCache: vi.fn(),
+    } as unknown as MetaApiClient);
+
+    const swept = await service.sweepOrphanedDeployedAccounts();
+    expect(swept).toBe(1);
+    expect(undeploySpy).toHaveBeenCalledTimes(1);
+    expect(undeploySpy).toHaveBeenCalledWith('meta_zombie_99');
+    expect(service.getCostSummary().orphanUndeployedCount).toBe(1);
   });
 });

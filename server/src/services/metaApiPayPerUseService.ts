@@ -9,13 +9,19 @@
  *   1. Weekend Forex Market Sleep (Fri 22:05 UTC -> Sun 21:55 UTC, ~48h):
  *      Auto-undeploys accounts with 0 open positions (saves ~$0.53/wk per trader).
  *      Auto-wakes weekend-slept accounts at Sun 21:55 UTC before Asian open.
- *   2. Idle Inactivity Auto-Sleep (default 24h, configurable via METAAPI_IDLE_SLEEP_HOURS):
+ *   2. Idle Inactivity Auto-Sleep (default 8h, configurable via METAAPI_IDLE_SLEEP_HOURS):
  *      Auto-undeploys accounts with 0 open positions and no trades/sync/login activity
- *      for >= idleSleepHours, dropping idle trader cost to $0.00/hr while preserving
- *      their verified R2 leaderboard stats & trade history.
- *   3. On-Demand Wake:
+ *      for >= idleSleepHours, dropping idle trader cost by ~92% ($0.0126/hr -> $0.00105/hr)
+ *      while preserving their verified R2 leaderboard stats & trade history.
+ *   3. Deployed Account Budget Cap (default 10, configurable via METAAPI_MAX_DEPLOYED_ACCOUNTS):
+ *      Guards small-scale / testing budgets by auto-sleeping the oldest idle slot before
+ *      allowing new paid deployments beyond the cap.
+ *   4. Orphaned Zombie Auto-Sweeper:
+ *      Automatically undeploys any DEPLOYED MetaApi container that has no TraderRank owner
+ *      record and no active onboarding job (fail-closed if R2 owner map is empty).
+ *   5. On-Demand Wake:
  *      Automatically wakes sleeping accounts when the owner logs in or clicks Sync Live.
- *   4. Anti-Thrash Cooldown (6h):
+ *   6. Anti-Thrash Cooldown (6h):
  *      Never undeploys an account that was deployed/woken within the last 6 hours.
  */
 
@@ -24,7 +30,7 @@ import { MetaApiClient } from '../workers/metaApiClient.js';
 import { AccountConnectorService } from '../connector/accountConnector.js';
 import { r2Storage } from './r2StorageService.js';
 
-export type HibernationReason = 'WEEKEND_MARKET_CLOSED' | 'IDLE_COST_SAVING' | 'MANUAL';
+export type HibernationReason = 'WEEKEND_MARKET_CLOSED' | 'IDLE_COST_SAVING' | 'CAPACITY_RECLAIM' | 'MANUAL';
 
 export interface AccountHibernationRecord {
   accountId: string;
@@ -43,8 +49,10 @@ export interface PayPerUseCostSummary {
   idleSleepHours: number;
   weekendSleepEnabled: boolean;
   isWeekendWindow: boolean;
+  maxDeployedAccounts: number;
   deployedCount: number;
   sleepingCount: number;
+  orphanUndeployedCount: number;
   estimatedHourlyUsd: number;
   estimatedMonthlyUsd: number;
   estimatedMonthlySavingsUsd: number;
@@ -52,7 +60,8 @@ export interface PayPerUseCostSummary {
 }
 
 const STORAGE_KEY = 'metaapi/hibernation_state.json';
-const HOURLY_RATE_USD = 0.0126; // MetaApi London cloud-g2 high reliability
+const DEPLOYED_HOURLY_RATE_USD = 0.0126; // MetaApi London cloud-g2 active rate (~$9.07/mo)
+const UNDEPLOYED_HOURLY_RATE_USD = 0.00105; // MetaApi inactive storage rate (~$0.76/mo)
 const HOURS_PER_MONTH = 720;
 const MIN_DEPLOY_HOLD_MS = 6 * 60 * 60 * 1000; // 6 hours (= 1 deploy fee break-even)
 
@@ -65,6 +74,7 @@ export class MetaApiPayPerUseService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
   private lastCheckedAt: string | null = null;
+  private orphanUndeployedCount = 0;
   private loadPromise: Promise<void> | null = null;
   private persistQueue: Promise<void> = Promise.resolve();
 
@@ -92,6 +102,7 @@ export class MetaApiPayPerUseService {
     this.records.clear();
     this.metaIdToAccountId.clear();
     this.lastCheckedAt = null;
+    this.orphanUndeployedCount = 0;
     this.running = false;
   }
 
@@ -105,8 +116,16 @@ export class MetaApiPayPerUseService {
 
   public getIdleSleepHours(): number {
     const raw = Number(process.env.METAAPI_IDLE_SLEEP_HOURS);
-    if (Number.isFinite(raw) && raw >= 8) return raw; // minimum 8h (> 6h deploy break-even)
-    return 24; // default 24 hours of inactivity
+    if (Number.isFinite(raw) && raw >= 8) return raw; // minimum 8h (safely > 6h deploy break-even)
+    return 8; // default 8h for low-scale testing & pay-per-use savings
+  }
+
+  /** Max simultaneously deployed MetaApi accounts (0 = unlimited). Defaults to 10 for testing budget protection. */
+  public getMaxDeployedAccounts(): number {
+    if (process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS === undefined) return 10;
+    const raw = Number(process.env.METAAPI_MAX_DEPLOYED_ACCOUNTS);
+    if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+    return 10;
   }
 
   /**
@@ -170,7 +189,7 @@ export class MetaApiPayPerUseService {
     );
     this.timer.unref?.();
     console.log(
-      `[PayPerUse] MetaApi cost optimizer active (idleSleep=${this.getIdleSleepHours()}h, weekendSleep=${this.isWeekendSleepEnabled()})`
+      `[PayPerUse] MetaApi cost optimizer active (idleSleep=${this.getIdleSleepHours()}h, weekendSleep=${this.isWeekendSleepEnabled()}, maxDeployed=${this.getMaxDeployedAccounts() || 'unlimited'})`
     );
   }
 
@@ -197,26 +216,113 @@ export class MetaApiPayPerUseService {
     return Boolean(rec?.hibernated);
   }
 
-  public touchAccountActivity(account: Pick<TradingAccount, 'id' | 'metaApiAccountId' | 'userId' | 'accountNumber'>, activityMs = Date.now()): void {
+  public async removeRecord(accountId?: string, metaApiAccountId?: string): Promise<void> {
+    let changed = false;
+    if (accountId && this.records.has(accountId)) {
+      const rec = this.records.get(accountId)!;
+      this.records.delete(accountId);
+      if (rec.metaApiAccountId) this.metaIdToAccountId.delete(rec.metaApiAccountId);
+      changed = true;
+    }
+    if (metaApiAccountId) {
+      const mapped = this.metaIdToAccountId.get(metaApiAccountId);
+      if (mapped && this.records.has(mapped)) {
+        this.records.delete(mapped);
+        changed = true;
+      }
+      if (this.metaIdToAccountId.delete(metaApiAccountId)) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      await this.persistStateToR2().catch(() => {});
+    }
+  }
+
+  public touchAccountActivity(
+    account: Pick<TradingAccount, 'id' | 'metaApiAccountId' | 'userId' | 'accountNumber' | 'createdAt'>,
+    activityMs = Date.now()
+  ): void {
     if (!account.id || !account.metaApiAccountId || account.metaApiAccountId.startsWith('mock_')) return;
+    const validActivityMs = Number.isFinite(activityMs) && activityMs > 0 ? activityMs : Date.now();
     const existing = this.records.get(account.id);
     if (existing) {
-      existing.lastActivityAt = Math.max(existing.lastActivityAt, activityMs);
+      existing.lastActivityAt = Math.max(existing.lastActivityAt, validActivityMs);
       existing.metaApiAccountId = account.metaApiAccountId;
       this.metaIdToAccountId.set(account.metaApiAccountId, account.id);
     } else {
-      const now = Date.now();
+      const createdMs = Date.parse(account.createdAt || '');
+      const initialWokenAt = Number.isFinite(createdMs) ? createdMs : Date.now();
       this.records.set(account.id, {
         accountId: account.id,
         metaApiAccountId: account.metaApiAccountId,
         userId: account.userId,
         accountNumber: account.accountNumber,
         hibernated: false,
-        lastActivityAt: Math.max(activityMs, now),
-        lastWokenAt: now,
+        lastActivityAt: validActivityMs,
+        lastWokenAt: initialWokenAt,
       });
       this.metaIdToAccountId.set(account.metaApiAccountId, account.id);
     }
+  }
+
+  /**
+   * Enforces METAAPI_MAX_DEPLOYED_ACCOUNTS (default 10) before deploying/provisioning a new
+   * paid MetaApi container. If at capacity, attempts to Eco-Sleep the oldest idle account
+   * (0 open positions, past 6h deploy break-even hold) to free a slot automatically.
+   */
+  public async ensureDeployedCapacity(
+    excludeMetaApiAccountId?: string,
+    nowMs = Date.now()
+  ): Promise<{ allowed: boolean; deployedCount: number; maxDeployed: number; freedAccountId?: string }> {
+    const maxDeployed = this.getMaxDeployedAccounts();
+    if (!this.isEnabled() || maxDeployed <= 0) {
+      return { allowed: true, deployedCount: 0, maxDeployed };
+    }
+    await this.ensureLoaded();
+    const connector = AccountConnectorService.getInstance();
+    const deployedAccounts = connector
+      .getAllAccountRecords()
+      .filter(
+        a =>
+          a.metaApiAccountId &&
+          !a.metaApiAccountId.startsWith('mock_') &&
+          a.userId &&
+          a.metaApiAccountId !== excludeMetaApiAccountId &&
+          !this.isHibernated(a.id, a.metaApiAccountId)
+      );
+
+    if (deployedAccounts.length < maxDeployed) {
+      return { allowed: true, deployedCount: deployedAccounts.length, maxDeployed };
+    }
+
+    // Try to reclaim the oldest idle deployed account (0 open positions + past 6h break-even hold)
+    const candidates = deployedAccounts
+      .map(acc => {
+        const rec = this.getRecord(acc.id, acc.metaApiAccountId);
+        const lastActivityAt = rec?.lastActivityAt ?? (Date.parse(acc.createdAt || '') || nowMs);
+        const lastWokenAt = rec?.lastWokenAt ?? (Date.parse(acc.createdAt || '') || nowMs);
+        return { acc, lastActivityAt, lastWokenAt };
+      })
+      .filter(c => nowMs - c.lastWokenAt >= MIN_DEPLOY_HOLD_MS)
+      .sort((a, b) => a.lastActivityAt - b.lastActivityAt);
+
+    for (const c of candidates) {
+      const openPositions = await connector.getActivePositions(c.acc.id).catch(() => []);
+      if (openPositions.length === 0) {
+        const slept = await this.sleepAccount(c.acc, 'CAPACITY_RECLAIM', nowMs);
+        if (slept) {
+          return {
+            allowed: true,
+            deployedCount: deployedAccounts.length - 1,
+            maxDeployed,
+            freedAccountId: c.acc.id,
+          };
+        }
+      }
+    }
+
+    return { allowed: false, deployedCount: deployedAccounts.length, maxDeployed };
   }
 
   /**
@@ -415,11 +521,75 @@ export class MetaApiPayPerUseService {
         }
       }
 
+      // Sweep any orphaned DEPLOYED MetaApi containers with no TraderRank owner record
+      const sweptOrphans = await this.sweepOrphanedDeployedAccounts().catch(() => 0);
+      slept += sweptOrphans;
+
       this.lastCheckedAt = new Date(nowMs).toISOString();
       return { slept, woken };
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * Auto-undeploys zombie DEPLOYED MetaApi containers that have no owner in TraderRank
+   * and are not actively onboarding or serving as the dedicated market-data account.
+   * Fail-closed: only sweeps when at least one valid owner record is loaded.
+   */
+  public async sweepOrphanedDeployedAccounts(): Promise<number> {
+    if (!this.metaApi.hasToken() || typeof this.metaApi.listProvisionedAccountsStrict !== 'function') {
+      return 0;
+    }
+    const connector = AccountConnectorService.getInstance();
+    const owners = connector.getAllAccountOwners();
+    const knownAccounts = connector.getAllAccountRecords();
+    if (owners.length === 0 && knownAccounts.length === 0) {
+      // Fail-closed: never sweep if identity stores haven't loaded yet
+      return 0;
+    }
+
+    const dedicatedMarketDataId = (process.env.META_API_MARKET_DATA_ACCOUNT_ID || '').trim();
+    const activeOnboardingMetaIds = await import('./onboardingService.js')
+      .then(m => m.OnboardingService.getInstance().getActiveMetaApiAccountIds())
+      .catch(() => new Set<string>());
+
+    const ownedMetaIds = new Set(
+      knownAccounts
+        .filter(a => a.metaApiAccountId && a.userId && !AccountConnectorService.isSyntheticOwnerId(a.userId))
+        .map(a => a.metaApiAccountId!)
+    );
+    const ownedLogins = new Set(
+      owners
+        .filter(o => o.userId && !AccountConnectorService.isSyntheticOwnerId(o.userId))
+        .map(o => String(o.accountNumber || '').trim())
+    );
+    for (const acc of knownAccounts) {
+      if (acc.userId && !AccountConnectorService.isSyntheticOwnerId(acc.userId) && acc.accountNumber) {
+        ownedLogins.add(String(acc.accountNumber).trim());
+      }
+    }
+
+    const provisioned = await this.metaApi.listProvisionedAccountsStrict(false).catch(() => []);
+    let swept = 0;
+    for (const p of provisioned) {
+      if (!p.id || p.state !== 'DEPLOYED') continue;
+      if (dedicatedMarketDataId && p.id === dedicatedMarketDataId) continue;
+      if (activeOnboardingMetaIds.has(p.id)) continue;
+      const cleanLogin = String(p.login || '').trim();
+      if (ownedMetaIds.has(p.id) || (cleanLogin && ownedLogins.has(cleanLogin))) continue;
+
+      const ok = await this.metaApi.undeployAccount(p.id).catch(() => false);
+      if (ok) {
+        swept++;
+        this.orphanUndeployedCount++;
+        console.warn(`[PayPerUse] Auto-undeployed orphaned MetaApi container ${p.id.slice(0, 6)}… (login ${cleanLogin.slice(0, 3)}…) to stop zombie billing`);
+      }
+    }
+    if (swept > 0) {
+      this.metaApi.invalidateAccountListCache();
+    }
+    return swept;
   }
 
   public getCostSummary(nowMs: number = Date.now()): PayPerUseCostSummary {
@@ -438,17 +608,22 @@ export class MetaApiPayPerUseService {
       }
     }
 
-    const estimatedHourlyUsd = Number((deployedCount * HOURLY_RATE_USD).toFixed(4));
-    const estimatedMonthlyUsd = Number((deployedCount * HOURLY_RATE_USD * HOURS_PER_MONTH).toFixed(2));
-    const estimatedMonthlySavingsUsd = Number((sleepingCount * HOURLY_RATE_USD * HOURS_PER_MONTH).toFixed(2));
+    const hourlyRaw = deployedCount * DEPLOYED_HOURLY_RATE_USD + sleepingCount * UNDEPLOYED_HOURLY_RATE_USD;
+    const estimatedHourlyUsd = Number(hourlyRaw.toFixed(4));
+    const estimatedMonthlyUsd = Number((hourlyRaw * HOURS_PER_MONTH).toFixed(2));
+    const estimatedMonthlySavingsUsd = Number(
+      (sleepingCount * (DEPLOYED_HOURLY_RATE_USD - UNDEPLOYED_HOURLY_RATE_USD) * HOURS_PER_MONTH).toFixed(2)
+    );
 
     return {
       enabled: this.isEnabled(),
       idleSleepHours: this.getIdleSleepHours(),
       weekendSleepEnabled: this.isWeekendSleepEnabled(),
       isWeekendWindow: MetaApiPayPerUseService.isForexWeekendWindow(nowMs),
+      maxDeployedAccounts: this.getMaxDeployedAccounts(),
       deployedCount,
       sleepingCount,
+      orphanUndeployedCount: this.orphanUndeployedCount,
       estimatedHourlyUsd,
       estimatedMonthlyUsd,
       estimatedMonthlySavingsUsd,

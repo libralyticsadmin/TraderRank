@@ -206,10 +206,14 @@ export function createServer() {
     accountHealthService.start();
     metaApiPayPerUseService.start();
     startServiceHealthMonitor();
-    // Background cloud sync (request handlers read the store; they don't force syncs)
+    // Background cloud sync (default 10 min to conserve MetaApi CPU credits; configurable via env)
+    const cloudSyncIntervalMs = Math.max(
+      60_000,
+      Number(process.env.METAAPI_CLOUD_SYNC_INTERVAL_MS) || 10 * 60 * 1000
+    );
     const cloudSyncTimer = setInterval(() => {
       connector.syncCloudProvisionedAccounts().catch(err => console.warn('[CloudSync] periodic sync warning:', err));
-    }, 5 * 60 * 1000);
+    }, cloudSyncIntervalMs);
     cloudSyncTimer.unref?.();
   }
 
@@ -360,7 +364,7 @@ export function createServer() {
     try {
       const accounts = connector.getAccounts();
       for (const acc of accounts) {
-        if (acc.connectionStatus === 'CONNECTED') {
+        if (acc.connectionStatus === 'CONNECTED' && !acc.hibernated) {
           const positions = await connector.getActivePositions(acc.id);
           const payload = JSON.stringify({
             type: 'POSITIONS_UPDATE',
@@ -379,7 +383,7 @@ export function createServer() {
     } finally {
       isStreamingPositions = false;
     }
-  }, 2000); // 2s broadcast interval, only when WS clients are connected
+  }, 10_000); // 10s broadcast interval (with 15s MetaApi positions cache) to conserve MetaApi CPU credits
   if (streamInterval && typeof streamInterval.unref === 'function') {
     streamInterval.unref();
   }
@@ -1653,6 +1657,15 @@ export function createServer() {
 
   app.get('/api/admin/cost-status', requireAdminAuth, (_req: Request, res: Response) => {
     res.json({ success: true, cost: metaApiPayPerUseService.getCostSummary() });
+  });
+
+  app.post('/api/admin/cost-optimize', requireAdminAuth, async (_req: Request, res: Response) => {
+    const result = await metaApiPayPerUseService.evaluateAll();
+    res.json({
+      success: true,
+      ...result,
+      cost: metaApiPayPerUseService.getCostSummary(),
+    });
   });
 
   app.get('/api/vault/audit', requireAdminAuth, (_req: Request, res: Response) => {

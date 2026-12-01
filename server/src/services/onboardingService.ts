@@ -20,6 +20,7 @@ import { AuthService } from './authService.js';
 import { r2Storage } from './r2StorageService.js';
 import { alertService } from './alertService.js';
 import { invalidateCanonicalStatsCache } from './canonicalStatsService.js';
+import { metaApiPayPerUseService } from './metaApiPayPerUseService.js';
 
 export type OnboardingStatus = 'PROVISIONING' | 'CONNECTING' | 'CONNECTED' | 'FAILED';
 export type OnboardingFailureReason =
@@ -225,6 +226,17 @@ export class OnboardingService {
     return job;
   }
 
+  /** Returns MetaApi account IDs currently undergoing onboarding (protected from orphan sweep). */
+  public getActiveMetaApiAccountIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const job of this.jobs.values()) {
+      if ((job.status === 'PROVISIONING' || job.status === 'CONNECTING') && job.metaApiAccountId) {
+        ids.add(job.metaApiAccountId);
+      }
+    }
+    return ids;
+  }
+
   public getJob(id: string, userId: string): OnboardingJob | null {
     const job = this.jobs.get(id);
     if (!job || !AccountConnectorService.isSameOwner(job.userId, userId)) return null;
@@ -361,6 +373,15 @@ export class OnboardingService {
     const creds = await this.readCreds(job);
     if (!creds) {
       await this.fail(job, 'INTEGRATION_ERROR', 'Stored credentials unavailable (server restarted before provisioning).');
+      return;
+    }
+    const capacity = await metaApiPayPerUseService.ensureDeployedCapacity(job.metaApiAccountId);
+    if (!capacity.allowed) {
+      await this.fail(
+        job,
+        'QUOTA_EXCEEDED',
+        `Deployed MetaApi account budget cap reached (${capacity.deployedCount}/${capacity.maxDeployed}). Increase METAAPI_MAX_DEPLOYED_ACCOUNTS or wait for an idle account to enter Eco-Sleep.`
+      );
       return;
     }
     const { id, isNew, state } = await this.metaApi.createOrGetAccount(job.serverName, job.login, creds.investorPassword, job.platform);

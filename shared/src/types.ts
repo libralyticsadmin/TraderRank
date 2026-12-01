@@ -38,7 +38,7 @@ export interface TradingAccount {
   /** True when intentionally undeployed on MetaApi to save hourly pay-per-use costs (cached R2 stats remain live). */
   hibernated?: boolean;
   hibernatedAt?: string;
-  hibernatedReason?: 'WEEKEND_MARKET_CLOSED' | 'IDLE_COST_SAVING' | 'MANUAL';
+  hibernatedReason?: 'WEEKEND_MARKET_CLOSED' | 'IDLE_COST_SAVING' | 'CAPACITY_RECLAIM' | 'MANUAL';
   balance: number;
   equity: number;
   margin: number;
