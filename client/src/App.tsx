@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {
   TradingAccount,
   CanonicalPosition,
@@ -8,30 +8,33 @@ import {
   SubscriptionStatus,
 } from '../../shared/src/types.ts';
 import { calculateTraderGamification } from '../../shared/src/gamification.ts';
-import { ConnectionWizard } from './components/ConnectionWizard.tsx';
-import { AccountsList } from './components/AccountsList.tsx';
-import { LivePositionsTicker } from './components/LivePositionsTicker.tsx';
-import { LiveLeaderboard } from './components/LiveLeaderboard.tsx';
-import { SecurityVaultDrawer } from './components/SecurityVaultDrawer.tsx';
-import { DailyBestTraderCard } from './components/DailyBestTraderCard.tsx';
-import { TournamentArena } from './components/TournamentArena.tsx';
-import { RewardsBadges } from './components/RewardsBadges.tsx';
-import { CommunityFeed } from './components/CommunityFeed.tsx';
-import { TraderProfileModal, TraderProfileData } from './components/TraderProfileModal.tsx';
+import type { TraderProfileData } from './components/TraderProfileModal.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
 import { BrandLogo, BrandMark } from './components/BrandLogo.tsx';
 import { LiveTradeBulletin } from './components/LiveTradeBulletin.tsx';
-import { LiveCandleChart } from './components/LiveCandleChart.tsx';
-import { DailyAnalysisHub } from './components/DailyAnalysisHub.tsx';
-import { AffiliateModal } from './components/AffiliateModal.tsx';
 import { LanguageSelector } from './components/LanguageSelector.tsx';
 import { useTranslation } from './context/LanguageContext.tsx';
 import { useAuth } from './context/AuthContext.tsx';
-import { AuthModal } from './components/AuthModal.tsx';
 import { publishCanonicalStatsSnapshot } from './hooks/useTraderStats.ts';
-import { ProfileEditModal } from './components/ProfileEditModal.tsx';
 import { UserNavMenu } from './components/UserNavMenu.tsx';
 import { FeatureSymbol, FeatureSymbolType } from './components/FeatureSymbol.tsx';
+
+// Code-split heavy Arena views and modals for faster initial landing paint
+const ConnectionWizard = lazy(() => import('./components/ConnectionWizard.tsx').then(m => ({ default: m.ConnectionWizard })));
+const AccountsList = lazy(() => import('./components/AccountsList.tsx').then(m => ({ default: m.AccountsList })));
+const LivePositionsTicker = lazy(() => import('./components/LivePositionsTicker.tsx').then(m => ({ default: m.LivePositionsTicker })));
+const LiveLeaderboard = lazy(() => import('./components/LiveLeaderboard.tsx').then(m => ({ default: m.LiveLeaderboard })));
+const SecurityVaultDrawer = lazy(() => import('./components/SecurityVaultDrawer.tsx').then(m => ({ default: m.SecurityVaultDrawer })));
+const DailyBestTraderCard = lazy(() => import('./components/DailyBestTraderCard.tsx').then(m => ({ default: m.DailyBestTraderCard })));
+const TournamentArena = lazy(() => import('./components/TournamentArena.tsx').then(m => ({ default: m.TournamentArena })));
+const RewardsBadges = lazy(() => import('./components/RewardsBadges.tsx').then(m => ({ default: m.RewardsBadges })));
+const CommunityFeed = lazy(() => import('./components/CommunityFeed.tsx').then(m => ({ default: m.CommunityFeed })));
+const TraderProfileModal = lazy(() => import('./components/TraderProfileModal.tsx').then(m => ({ default: m.TraderProfileModal })));
+const LiveCandleChart = lazy(() => import('./components/LiveCandleChart.tsx').then(m => ({ default: m.LiveCandleChart })));
+const DailyAnalysisHub = lazy(() => import('./components/DailyAnalysisHub.tsx').then(m => ({ default: m.DailyAnalysisHub })));
+const AffiliateModal = lazy(() => import('./components/AffiliateModal.tsx').then(m => ({ default: m.AffiliateModal })));
+const AuthModal = lazy(() => import('./components/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
+const ProfileEditModal = lazy(() => import('./components/ProfileEditModal.tsx').then(m => ({ default: m.ProfileEditModal })));
 import {
   Plus,
   RefreshCw,
@@ -80,14 +83,6 @@ export const App: React.FC = () => {
     }
     prevAuthRef.current = isAuthenticated;
   }, [isAuthenticated, pendingEnterTab]);
-
-  // Auth gate: unauthenticated users cannot access the arena app view without logging in
-  useEffect(() => {
-    if (!isAuthenticated && currentView === 'app') {
-      setCurrentView('landing');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [isAuthenticated, currentView]);
 
   // Detect referral invite code from URL (?ref=...)
   useEffect(() => {
@@ -542,11 +537,6 @@ export const App: React.FC = () => {
           onOpenMyDashboard={handleOpenMyDashboard}
           onEnterApp={(tab?: string) => {
             const targetTab = tab === 'leaderboard' ? 'ranking' : tab;
-            if (!isAuthenticated) {
-              setPendingEnterTab(targetTab || 'ranking');
-              openAuthModal('signin');
-              return;
-            }
             if (targetTab) {
               setActiveTab(targetTab as any);
             }
@@ -562,22 +552,24 @@ export const App: React.FC = () => {
             setIsWizardOpen(true);
           }}
         />
-        {/* Connection Wizard Modal if triggered from landing page */}
-        {isWizardOpen && (
-          <ConnectionWizard
-            onClose={() => setIsWizardOpen(false)}
-            onSuccess={handleAccountConnected}
-          />
-        )}
-        {/* Trader Profile Modal if triggered from landing page */}
-        {selectedTrader && (
-          <TraderProfileModal
-            trader={selectedTrader}
-            onClose={() => setSelectedTrader(null)}
-          />
-        )}
-        <AuthModal />
-        <ProfileEditModal />
+        <Suspense fallback={null}>
+          {/* Connection Wizard Modal if triggered from landing page */}
+          {isWizardOpen && (
+            <ConnectionWizard
+              onClose={() => setIsWizardOpen(false)}
+              onSuccess={handleAccountConnected}
+            />
+          )}
+          {/* Trader Profile Modal if triggered from landing page */}
+          {selectedTrader && (
+            <TraderProfileModal
+              trader={selectedTrader}
+              onClose={() => setSelectedTrader(null)}
+            />
+          )}
+          <AuthModal />
+          <ProfileEditModal />
+        </Suspense>
       </>
     );
   }
@@ -937,6 +929,70 @@ export const App: React.FC = () => {
         ))}
       </nav>
 
+      {/* Public Read-Only Arena Preview Banner for Visitors */}
+      {!isAuthenticated && (
+        <div
+          style={{
+            marginBottom: '18px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            background: 'linear-gradient(90deg, rgba(0, 240, 255, 0.1) 0%, rgba(10, 186, 181, 0.06) 100%)',
+            border: '1px solid rgba(0, 240, 255, 0.28)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ fontSize: '13px', color: '#e2e8f0', lineHeight: 1.4 }}>
+            <strong style={{ color: '#00F0FF' }}>Public Arena Preview</strong> — Browse live verified rankings, charts, and tournaments freely. Sign in to connect your read-only broker account and compete.
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => openAuthModal('signin')}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '8px',
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.16)',
+                color: '#f8fafc',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal('register')}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '8px',
+                background: 'linear-gradient(135deg, #00F0FF 0%, #00DAC6 100%)',
+                border: 'none',
+                color: '#080b11',
+                fontSize: '12px',
+                fontWeight: 900,
+                cursor: 'pointer',
+              }}
+            >
+              Create Account & Compete
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main>
+      <Suspense
+        fallback={
+          <div style={{ padding: '48px 0', textAlign: 'center', color: '#94a3b8', fontSize: '13px' }}>
+            Loading Arena module...
+          </div>
+        }
+      >
       {/* Tab 1: Overview */}
       {activeTab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -1084,6 +1140,8 @@ export const App: React.FC = () => {
       {/* User Authentication & Profile Edit Modals */}
       <AuthModal />
       <ProfileEditModal />
+      </Suspense>
+      </main>
 
       {/* Global Application Footer */}
       <footer

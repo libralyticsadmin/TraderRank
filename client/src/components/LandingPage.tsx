@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import {
   Shield,
   Trophy,
@@ -18,7 +18,9 @@ import { resolveBrokerCurrency, formatDisplayCurrency } from '../utils/currencyF
 import { BrandLogo, BrandMark } from './BrandLogo.tsx';
 import { LiveTradeBulletin } from './LiveTradeBulletin.tsx';
 import { MarketLivePricesTicker } from './MarketLivePricesTicker.tsx';
-import { LiveCandleChart } from './LiveCandleChart.tsx';
+const LiveCandleChart = lazy(() =>
+  import('./LiveCandleChart.tsx').then(m => ({ default: m.LiveCandleChart }))
+);
 import { useTranslation } from '../context/LanguageContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { LanguageSelector } from './LanguageSelector.tsx';
@@ -351,7 +353,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Live Candlestick & Market Execution Feed (AllTick Real-Time API) */}
       <section style={{ maxWidth: '1280px', margin: '40px auto 0', padding: '0 24px' }}>
-        <LiveCandleChart initialSymbol="USDJPY" initialTimeframe="1m" height={360} />
+        <Suspense
+          fallback={
+            <div style={{ height: '420px', borderRadius: '16px', background: 'rgba(13, 19, 31, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)' }} />
+          }
+        >
+          <LiveCandleChart initialSymbol="USDJPY" initialTimeframe="1m" height={360} hideAiAnalysis />
+        </Suspense>
       </section>
 
       {/* Section 2: Global Verified Ranking & Podium Preview */}

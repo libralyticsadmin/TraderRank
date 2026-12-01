@@ -227,4 +227,64 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
     expect(body.success).toBe(false);
     expect(body.error).toContain('Benchmark');
   });
+
+  it('should support secure forgot-password / reset-password flow with 6-digit code verification', async () => {
+    const resetUsername = `ResetTester_${Date.now()}`;
+    const resetEmail = `reset_${Date.now()}@example.com`;
+    const oldPassword = 'OldPassword123!';
+    const newPassword = 'NewPassword999!';
+
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: resetUsername, email: resetEmail, password: oldPassword }),
+    });
+    expect(regRes.status).toBe(201);
+
+    // Request forgot-password via HTTP (should return generic 200 without leaking existence)
+    const forgotRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: resetEmail }),
+    });
+    expect(forgotRes.status).toBe(200);
+    const forgotBody = await forgotRes.json();
+    expect(forgotBody.success).toBe(true);
+
+    // Issue deterministic code directly via AuthService for test verification
+    const issued = await auth.createPasswordResetCode(resetEmail);
+    expect(issued.found).toBe(true);
+    expect(issued.code).toMatch(/^\d{6}$/);
+
+    // Wrong code must fail
+    const badRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: resetEmail, code: '000000', newPassword }),
+    });
+    expect(badRes.status).toBe(400);
+
+    // Valid code updates password
+    const okRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: resetEmail, code: issued.code, newPassword }),
+    });
+    expect(okRes.status).toBe(200);
+
+    // Old password must fail login; new password must succeed
+    const oldLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: resetEmail, password: oldPassword }),
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: resetEmail, password: newPassword }),
+    });
+    expect(newLogin.status).toBe(200);
+  });
 });

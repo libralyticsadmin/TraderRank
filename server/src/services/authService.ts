@@ -18,9 +18,18 @@ export interface SessionPayload {
   exp: number; // Unix timestamp in seconds
 }
 
+interface PasswordResetRecord {
+  userId: string;
+  salt: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+}
+
 export class AuthService {
   private static instance: AuthService;
   private credentials = new Map<string, StoredCredential>(); // keyed by userId, email.toLowerCase(), username.toLowerCase()
+  private resetCodes = new Map<string, PasswordResetRecord>(); // keyed by userId.toLowerCase()
   private readonly CREDENTIALS_KEY = 'auth/credentials.json';
   private readonly SESSION_SECRET = (() => {
     if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
@@ -295,7 +304,8 @@ export class AuthService {
   }
 
   public async setPasswordForUser(userId: string, passwordPlain: string): Promise<boolean> {
-    const cred = this.credentials.get(userId);
+    await this.ensureLoaded();
+    const cred = this.credentials.get(userId) || this.credentials.get(userId.toLowerCase());
     if (!cred) return false;
 
     const previousSalt = cred.salt;
@@ -319,6 +329,89 @@ export class AuthService {
       console.error('[AuthService] Password update durability failure:', err);
       return false;
     }
+  }
+
+  public async createPasswordResetCode(
+    emailOrUser: string
+  ): Promise<{ found: boolean; userId?: string; email?: string; username?: string; code?: string }> {
+    await this.ensureLoaded();
+    const cred = this.getCredential(emailOrUser);
+    if (!cred || !cred.email) {
+      return { found: false };
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const salt = crypto.randomBytes(16).toString('hex');
+    const codeHash = crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
+
+    // Prune expired reset codes to keep map bounded
+    const now = Date.now();
+    for (const [k, rec] of this.resetCodes.entries()) {
+      if (rec.expiresAt <= now) this.resetCodes.delete(k);
+    }
+
+    this.resetCodes.set(cred.userId.toLowerCase(), {
+      userId: cred.userId,
+      salt,
+      codeHash,
+      expiresAt: now + 15 * 60 * 1000, // 15 minutes
+      attempts: 0,
+    });
+
+    return {
+      found: true,
+      userId: cred.userId,
+      email: cred.email,
+      username: cred.username,
+      code,
+    };
+  }
+
+  public async verifyAndResetPassword(
+    emailOrUser: string,
+    code: string,
+    newPasswordPlain: string
+  ): Promise<{ success: boolean; error?: string }> {
+    await this.ensureLoaded();
+    if (!newPasswordPlain || newPasswordPlain.length < 6) {
+      return { success: false, error: 'New password must be at least 6 characters long' };
+    }
+    const cleanCode = String(code || '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { success: false, error: 'Invalid or expired reset code' };
+    }
+
+    const cred = this.getCredential(emailOrUser);
+    if (!cred) {
+      return { success: false, error: 'Invalid or expired reset code' };
+    }
+
+    const key = cred.userId.toLowerCase();
+    const record = this.resetCodes.get(key);
+    if (!record || record.expiresAt <= Date.now()) {
+      this.resetCodes.delete(key);
+      return { success: false, error: 'Invalid or expired reset code. Please request a new one.' };
+    }
+
+    if (record.attempts >= 5) {
+      this.resetCodes.delete(key);
+      return { success: false, error: 'Too many failed attempts. Please request a new reset code.' };
+    }
+
+    const expectedHash = crypto.createHash('sha256').update(`${record.salt}:${cleanCode}`).digest('hex');
+    const a = Buffer.from(expectedHash, 'hex');
+    const b = Buffer.from(record.codeHash, 'hex');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      record.attempts += 1;
+      return { success: false, error: 'Invalid or expired reset code' };
+    }
+
+    const updated = await this.setPasswordForUser(cred.userId, newPasswordPlain);
+    if (!updated) {
+      return { success: false, error: 'Failed to save new password. Please try again.' };
+    }
+    this.resetCodes.delete(key);
+    return { success: true };
   }
 }
 

@@ -366,7 +366,7 @@ export class AiChartAnalyzer {
       const reward = Math.abs(currentPrice - levels.tp2);
       const ratio = (reward / (risk || 0.001)).toFixed(1);
       riskToRewardRatio = `1 : ${ratio}`;
-      tacticalPlan = `Execute Short positioning on retests into the Resistance Entry Zone [${levels.entryZone[0]} - ${levels.entryZone[1]}]. Maintain structural Stop Loss at ${levels.stopLoss}. Take initial profit at S1 (${levels.tp1}), secure risk-free stop, and trail trailing profit toward TP2 (${levels.tp2}) and target S2 (${levels.tp3}).`;
+      tacticalPlan = `Execute Short positioning on retests into the Resistance Entry Zone [${levels.entryZone[0]} - ${levels.entryZone[1]}]. Maintain structural Stop Loss at ${levels.stopLoss}. Take initial profit at S1 (${levels.tp1}), secure risk-free stop, and trail profit toward TP2 (${levels.tp2}) and target S2 (${levels.tp3}).`;
     } else {
       riskToRewardRatio = '1 : 1.5';
       tacticalPlan = `Range-bound scalping mode: Buy near support floor ${levels.s1} with tight stops below ${levels.s2}, or fade resistance near ${levels.r1}. Avoid heavy directional leverage until 4H candle closes decisively outside the ${levels.s1} - ${levels.r1} channel.`;

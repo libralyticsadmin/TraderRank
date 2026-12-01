@@ -8,10 +8,13 @@ import { LanguageSelector } from './LanguageSelector.tsx';
 
 export const AuthModal: React.FC = () => {
   const { isAuthModalOpen, closeAuthModal, authModalTab, login, register } = useAuth();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
-  const [activeTab, setActiveTab] = useState<'signin' | 'register'>(authModalTab);
+  const [activeTab, setActiveTab] = useState<'signin' | 'register' | 'forgot'>(authModalTab);
   const [emailOrUser, setEmailOrUser] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,11 +28,114 @@ export const AuthModal: React.FC = () => {
   // Sync tab if opened with specific tab
   React.useEffect(() => {
     setActiveTab(authModalTab);
+    setResetStep('request');
+    setResetCode('');
+    setNewPassword('');
     setError(null);
     setSuccessMsg(null);
   }, [authModalTab, isAuthModalOpen]);
 
   if (!isAuthModalOpen) return null;
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    if (!emailOrUser.trim()) {
+      setError(
+        language === 'ja'
+          ? 'ユーザー名またはメールアドレスを入力してください。'
+          : language === 'zh'
+          ? '请输入您的用户名或邮箱地址。'
+          : 'Please enter your username or email address.'
+      );
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emailOrUser: emailOrUser.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Could not send reset code.');
+      } else {
+        setSuccessMsg(
+          language === 'ja'
+            ? '登録済みのメールアドレスへ6桁のリセットコードを送信しました。'
+            : language === 'zh'
+            ? '如果账号存在，6位重置验证码已发送至您的注册邮箱。'
+            : data.message || 'If an account matches, a 6-digit recovery code has been sent to your email.'
+        );
+        setResetStep('confirm');
+      }
+    } catch {
+      setError('Network error while requesting password reset.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    if (!/^\d{6}$/.test(resetCode.trim())) {
+      setError(
+        language === 'ja'
+          ? '6桁の数字コードを入力してください。'
+          : language === 'zh'
+          ? '请输入6位数字验证码。'
+          : 'Please enter the 6-digit recovery code from your email.'
+      );
+      return;
+    }
+    if (newPassword.length < 6) {
+      setError(
+        language === 'ja'
+          ? '新しいパスワードは6文字以上で入力してください。'
+          : language === 'zh'
+          ? '新密码长度至少需要6个字符。'
+          : 'New password must be at least 6 characters.'
+      );
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emailOrUser: emailOrUser.trim(),
+          code: resetCode.trim(),
+          newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Failed to reset password.');
+      } else {
+        setPassword('');
+        setResetCode('');
+        setNewPassword('');
+        setResetStep('request');
+        setActiveTab('signin');
+        setSuccessMsg(
+          language === 'ja'
+            ? 'パスワードが更新されました。新しいパスワードでサインインしてください。'
+            : language === 'zh'
+            ? '密码已重置成功，请使用新密码登录。'
+            : 'Password updated successfully! You can now sign in.'
+        );
+      }
+    } catch {
+      setError('Network error while resetting password.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,9 +379,31 @@ export const AuthModal: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>
-                {t.auth.password}
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94a3b8' }}>
+                  {t.auth.password}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('forgot');
+                    setResetStep('request');
+                    setError(null);
+                    setSuccessMsg(null);
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: '#00F0FF',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {language === 'ja' ? 'パスワードをお忘れですか？' : language === 'zh' ? '忘记密码？' : 'Forgot password?'}
+                </button>
+              </div>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <Lock size={16} color="#64748b" style={{ position: 'absolute', left: '12px', top: '12px' }} />
                 <input
@@ -341,6 +469,177 @@ export const AuthModal: React.FC = () => {
             >
               {loading ? t.auth.signingIn : t.auth.signInBtn}
               <ArrowRight size={16} />
+            </button>
+          </form>
+        ) : activeTab === 'forgot' ? (
+          <form
+            onSubmit={resetStep === 'request' ? handleRequestReset : handleConfirmReset}
+            style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+          >
+            <div style={{ fontSize: '12.5px', color: '#cbd5e1', lineHeight: 1.5 }}>
+              {resetStep === 'request'
+                ? language === 'ja'
+                  ? '登録済みのユーザー名またはメールアドレスを入力してください。6桁のパスワードリセットコードを送信します。'
+                  : language === 'zh'
+                  ? '请输入您注册的用户名或邮箱地址，我们将向您的邮箱发送6位重置验证码。'
+                  : 'Enter your registered username or email address. We will send a 6-digit recovery code to your email.'
+                : language === 'ja'
+                ? 'メールに届いた6桁のコードと新しいパスワードを入力してください。'
+                : language === 'zh'
+                ? '请输入您邮箱收到的6位验证码及新的登录密码。'
+                : 'Enter the 6-digit recovery code sent to your email along with your new password.'}
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>
+                {t.auth.emailOrUsername}
+              </label>
+              <div style={{ position: 'relative' }}>
+                <Mail size={16} color="#64748b" style={{ position: 'absolute', left: '12px', top: '12px' }} />
+                <input
+                  type="text"
+                  placeholder={t.auth.emailOrUsernamePlaceholder}
+                  value={emailOrUser}
+                  onChange={(e) => setEmailOrUser(e.target.value)}
+                  disabled={resetStep === 'confirm'}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px 10px 36px',
+                    borderRadius: '8px',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid rgba(255, 255, 255, 0.12)',
+                    color: '#ffffff',
+                    fontSize: '13px',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    opacity: resetStep === 'confirm' ? 0.7 : 1,
+                  }}
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            {resetStep === 'confirm' && (
+              <>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>
+                    {language === 'ja' ? '6桁のリセットコード' : language === 'zh' ? '6位重置验证码' : '6-Digit Recovery Code'}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(255, 255, 255, 0.05)',
+                      border: '1px solid rgba(0, 240, 255, 0.3)',
+                      color: '#00F0FF',
+                      fontSize: '16px',
+                      fontWeight: 800,
+                      letterSpacing: '6px',
+                      textAlign: 'center',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>
+                    {language === 'ja' ? '新しいパスワード (6文字以上)' : language === 'zh' ? '新密码 (至少6位)' : 'New Password (min 6 characters)'}
+                  </label>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <Lock size={16} color="#64748b" style={{ position: 'absolute', left: '12px', top: '12px' }} />
+                    <input
+                      type={showAuthPassword ? 'text' : 'password'}
+                      placeholder={t.auth.passwordPlaceholder}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 38px 10px 36px',
+                        borderRadius: '8px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid rgba(255, 255, 255, 0.12)',
+                        color: '#ffffff',
+                        fontSize: '13px',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAuthPassword(!showAuthPassword)}
+                      aria-label={showAuthPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        padding: '4px',
+                        color: showAuthPassword ? '#0abab5' : '#64748b',
+                      }}
+                    >
+                      {showAuthPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              style={{
+                marginTop: '4px',
+                padding: '12px',
+                borderRadius: '8px',
+                background: 'linear-gradient(135deg, #0abab5, #00f0ff)',
+                color: '#041c1b',
+                border: 'none',
+                fontWeight: 900,
+                fontSize: '14px',
+                cursor: loading ? 'wait' : 'pointer',
+                boxShadow: '0 4px 15px rgba(10, 186, 181, 0.4)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              {loading
+                ? (language === 'ja' ? '処理中...' : language === 'zh' ? '处理中...' : 'Processing...')
+                : resetStep === 'request'
+                ? (language === 'ja' ? 'リセットコードを送信' : language === 'zh' ? '发送重置验证码' : 'Send Recovery Code')
+                : (language === 'ja' ? 'パスワードを更新する' : language === 'zh' ? '确认重置密码' : 'Update Password')}
+              <ArrowRight size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('signin');
+                setResetStep('request');
+                setError(null);
+                setSuccessMsg(null);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#94a3b8',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                padding: '4px',
+              }}
+            >
+              {language === 'ja' ? '← サインインに戻る' : language === 'zh' ? '← 返回登录' : '← Back to Sign In'}
             </button>
           </form>
         ) : (

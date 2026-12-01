@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   Zap,
   RefreshCw,
@@ -42,9 +42,15 @@ import {
   CustomIndicatorDefinition,
   CustomIndicatorEngine,
 } from '../utils/customIndicatorEngine.ts';
-import { CustomIndicatorModal } from './CustomIndicatorModal.tsx';
-import { AiChartAnalysisModal } from './AiChartAnalysisModal.tsx';
-import { ForexFactoryCalendarModal } from './ForexFactoryCalendarModal.tsx';
+const CustomIndicatorModal = lazy(() =>
+  import('./CustomIndicatorModal.tsx').then(m => ({ default: m.CustomIndicatorModal }))
+);
+const AiChartAnalysisModal = lazy(() =>
+  import('./AiChartAnalysisModal.tsx').then(m => ({ default: m.AiChartAnalysisModal }))
+);
+const ForexFactoryCalendarModal = lazy(() =>
+  import('./ForexFactoryCalendarModal.tsx').then(m => ({ default: m.ForexFactoryCalendarModal }))
+);
 import { useTranslation } from '../context/LanguageContext.tsx';
 import {
   generateRealisticCandles,
@@ -55,6 +61,7 @@ interface LiveCandleChartProps {
   initialSymbol?: string;
   initialTimeframe?: CandlestickTimeframe;
   height?: number;
+  hideAiAnalysis?: boolean;
 }
 
 const SUPPORTED_SYMBOLS = [
@@ -100,6 +107,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
   initialSymbol = 'USDJPY',
   initialTimeframe = '1m',
   height = 430,
+  hideAiAnalysis = false,
 }) => {
   const { t } = useTranslation();
   const [symbol, setSymbol] = useState<string>(initialSymbol);
@@ -203,8 +211,12 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
   } | null>(null);
   const adjustedRangeRef = useRef<number>(1);
 
-  // Auto fetch AI analysis report for symbol
+  // Auto fetch AI analysis report for symbol (skipped on landing page when hideAiAnalysis is enabled)
   useEffect(() => {
+    if (hideAiAnalysis) {
+      setActiveAiReport(null);
+      return;
+    }
     const loadAiReport = async () => {
       try {
         const res = await fetch(`/api/market/ai-analysis?symbol=${symbol}`);
@@ -214,7 +226,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
             const data = JSON.parse(text) as AiChartAnalysisReport;
             setActiveAiReport(data);
           } catch {
-            // Non-JSON on static Vercel
+            // Non-JSON fallback
           }
         }
       } catch {
@@ -222,7 +234,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
       }
     };
     loadAiReport();
-  }, [symbol]);
+  }, [symbol, hideAiAnalysis]);
 
   // Auto fetch ForexFactory Economic Calendar summary
   useEffect(() => {
@@ -2292,28 +2304,30 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
           </button>
 
           {/* AI Multi-Timeframe Analysis Launcher Button (15m, 4h, 1D, 1W) */}
-          <button
-            onClick={() => setIsAiModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 14px',
-              borderRadius: '8px',
-              background: 'rgba(10, 186, 181, 0.08)',
-              border: '1px solid rgba(10, 186, 181, 0.35)',
-              color: '#0abab5',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              boxShadow: '0 0 12px rgba(10, 186, 181, 0.12)',
-              backdropFilter: 'blur(8px)',
-            }}
-          >
-            <Brain size={14} color="#0abab5" />
-            <span>{t.chart.aiMultiTfQuickBtn}</span>
-            <Sparkles size={12} color="#0abab5" />
-          </button>
+          {!hideAiAnalysis && (
+            <button
+              onClick={() => setIsAiModalOpen(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '6px 14px',
+                borderRadius: '8px',
+                background: 'rgba(10, 186, 181, 0.08)',
+                border: '1px solid rgba(10, 186, 181, 0.35)',
+                color: '#0abab5',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 0 12px rgba(10, 186, 181, 0.12)',
+                backdropFilter: 'blur(8px)',
+              }}
+            >
+              <Brain size={14} color="#0abab5" />
+              <span>{t.chart.aiMultiTfQuickBtn}</span>
+              <Sparkles size={12} color="#0abab5" />
+            </button>
+          )}
 
           {/* ForexFactory Economic Calendar Launcher Button */}
           <button
@@ -2544,25 +2558,27 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
         </button>
 
         {/* AI Key Levels Plot Quick Button */}
-        <button
-          onClick={() => setIsAiPlottedOnChart(!isAiPlottedOnChart)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '3px 8px',
-            borderRadius: '6px',
-            border: isAiPlottedOnChart ? '1px solid #a855f7' : '1px solid var(--border-subtle)',
-            background: isAiPlottedOnChart ? 'rgba(168, 85, 247, 0.25)' : 'transparent',
-            color: isAiPlottedOnChart ? '#d8b4fe' : 'var(--text-muted)',
-            cursor: 'pointer',
-            fontSize: '11px',
-            fontWeight: 700,
-          }}
-        >
-          <Target size={12} />
-          {isAiPlottedOnChart ? t.chart.aiLevelsActive : t.chart.aiKeyLevels}
-        </button>
+        {!hideAiAnalysis && (
+          <button
+            onClick={() => setIsAiPlottedOnChart(!isAiPlottedOnChart)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '3px 8px',
+              borderRadius: '6px',
+              border: isAiPlottedOnChart ? '1px solid #a855f7' : '1px solid var(--border-subtle)',
+              background: isAiPlottedOnChart ? 'rgba(168, 85, 247, 0.25)' : 'transparent',
+              color: isAiPlottedOnChart ? '#d8b4fe' : 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: '11px',
+              fontWeight: 700,
+            }}
+          >
+            <Target size={12} />
+            {isAiPlottedOnChart ? t.chart.aiLevelsActive : t.chart.aiKeyLevels}
+          </button>
+        )}
 
         {/* ForexFactory Red Folder Quick Pill */}
         <button
@@ -2645,7 +2661,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
           )}
 
           {/* AI Multi-Timeframe Bias Tag */}
-          {activeAiReport && (
+          {!hideAiAnalysis && activeAiReport && (
             <span
               onClick={() => setIsAiModalOpen(true)}
               style={{
@@ -2948,40 +2964,48 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
       </div>
 
       {/* TradingView-Style Custom Indicator Studio Modal */}
-      <CustomIndicatorModal
-        isOpen={isCustomModalOpen}
-        onClose={() => {
-          setIsCustomModalOpen(false);
-          setEditingCustomId(null);
-        }}
-        bars={bars}
-        onApplyIndicator={handleApplyCustomIndicator}
-        activeIndicators={customIndicators}
-        onToggleIndicator={toggleCustomIndicator}
-        onUpdateIndicatorsList={list => setCustomIndicators(list)}
-        editingIndicatorId={editingCustomId}
-      />
+      <Suspense fallback={null}>
+        {isCustomModalOpen && (
+          <CustomIndicatorModal
+            isOpen={isCustomModalOpen}
+            onClose={() => {
+              setIsCustomModalOpen(false);
+              setEditingCustomId(null);
+            }}
+            bars={bars}
+            onApplyIndicator={handleApplyCustomIndicator}
+            activeIndicators={customIndicators}
+            onToggleIndicator={toggleCustomIndicator}
+            onUpdateIndicatorsList={list => setCustomIndicators(list)}
+            editingIndicatorId={editingCustomId}
+          />
+        )}
 
-      {/* Deep AI Multi-Timeframe Analysis Modal (15m, 4h, 1D, 1W) */}
-      <AiChartAnalysisModal
-        isOpen={isAiModalOpen}
-        onClose={() => setIsAiModalOpen(false)}
-        symbol={symbol}
-        initialReport={activeAiReport}
-        onReportLoaded={setActiveAiReport}
-        onTogglePlotLevels={(enabled, rep) => {
-          setIsAiPlottedOnChart(enabled);
-          if (rep) setActiveAiReport(rep);
-        }}
-        isPlottedOnChart={isAiPlottedOnChart}
-      />
+        {/* Deep AI Multi-Timeframe Analysis Modal (15m, 4h, 1D, 1W) */}
+        {!hideAiAnalysis && isAiModalOpen && (
+          <AiChartAnalysisModal
+            isOpen={isAiModalOpen}
+            onClose={() => setIsAiModalOpen(false)}
+            symbol={symbol}
+            initialReport={activeAiReport}
+            onReportLoaded={setActiveAiReport}
+            onTogglePlotLevels={(enabled, rep) => {
+              setIsAiPlottedOnChart(enabled);
+              if (rep) setActiveAiReport(rep);
+            }}
+            isPlottedOnChart={isAiPlottedOnChart}
+          />
+        )}
 
-      {/* ForexFactory Economic Calendar Modal */}
-      <ForexFactoryCalendarModal
-        isOpen={isCalendarOpen}
-        onClose={() => setIsCalendarOpen(false)}
-        defaultCurrency={symbol.includes('USD') ? 'USD' : symbol.slice(0, 3)}
-      />
+        {/* ForexFactory Economic Calendar Modal */}
+        {isCalendarOpen && (
+          <ForexFactoryCalendarModal
+            isOpen={isCalendarOpen}
+            onClose={() => setIsCalendarOpen(false)}
+            defaultCurrency={symbol.includes('USD') ? 'USD' : symbol.slice(0, 3)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

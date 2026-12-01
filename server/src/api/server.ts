@@ -34,7 +34,7 @@ import { onboardingService } from '../services/onboardingService.js';
 import { ensureLegacyIdentityMigration, LEGACY_IDENTITIES } from '../services/legacyIdentityMigration.js';
 import { accountHealthService } from '../services/accountHealthService.js';
 import { startServiceHealthMonitor, getServiceStatus } from '../services/serviceHealthMonitor.js';
-import { getMetricsSnapshot } from '../utils/externalCall.js';
+import { getMetricsSnapshot, instrumentedFetch } from '../utils/externalCall.js';
 import { marketDataSource } from '../market/marketDataSource.js';
 import { isSimulatedDataAllowed } from '../core/dataPolicy.js';
 import { getCachedCanonicalStats, getBulletinFeed, invalidateCanonicalStatsCache } from '../services/canonicalStatsService.js';
@@ -705,6 +705,76 @@ export function createServer() {
       token,
       user: isProtectedBenchmarkUser(user.id) ? { ...user, isProtected: true } : user,
     });
+  });
+
+  // Auth: Forgot Password — sends a 6-digit recovery code via Resend without enumerating accounts
+  app.post('/api/auth/forgot-password', authRateLimit, async (req: Request, res: Response) => {
+    await authService.ensureLoaded();
+    const { emailOrUser } = req.body || {};
+    if (!emailOrUser || typeof emailOrUser !== 'string' || !emailOrUser.trim()) {
+      return res.status(400).json({ success: false, error: 'Please enter your username or email address.' });
+    }
+
+    const genericSuccess = {
+      success: true,
+      message: 'If an account matches that email or username, a 6-digit recovery code has been sent.',
+    };
+
+    try {
+      const issued = await authService.createPasswordResetCode(emailOrUser.trim());
+      if (!issued.found || !issued.email || !issued.code) {
+        return res.json(genericSuccess);
+      }
+
+      const apiKey = process.env.RESEND_API_KEY || '';
+      const from = process.env.ALERT_EMAIL_FROM || 'TradeRank <onboarding@resend.dev>';
+      if (apiKey) {
+        const emailRes = await instrumentedFetch('resend', 'https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from,
+            to: [issued.email],
+            subject: 'TradeRank.live — Your Password Reset Code',
+            text: `Hello ${issued.username || 'Trader'},\n\nYour TradeRank password reset code is: ${issued.code}\n\nThis code expires in 15 minutes. If you did not request a password reset, you can safely ignore this email.\n\n— TradeRank Security`,
+            html: `<div style="font-family:Inter,Arial,sans-serif;background:#080b11;color:#f8fafc;padding:28px;border-radius:12px;max-width:480px;margin:0 auto;border:1px solid #0abab544;"><h2 style="margin:0 0 8px;color:#00F0FF;">TradeRank.live</h2><p style="color:#cbd5e1;font-size:14px;">Hello <strong>${issued.username || 'Trader'}</strong>,</p><p style="color:#cbd5e1;font-size:14px;">Use this 6-digit code to reset your password (expires in 15 minutes):</p><div style="font-size:30px;font-weight:900;letter-spacing:8px;color:#00F0FF;background:#0f172a;padding:16px;border-radius:10px;text-align:center;margin:18px 0;border:1px solid #00F0FF44;">${issued.code}</div><p style="color:#64748b;font-size:12px;">If you did not request this, you can safely ignore this email.</p></div>`,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!emailRes.ok) {
+          console.warn(`[AUTH_RESET] Resend returned HTTP ${emailRes.status} for user ${issued.userId}`);
+        } else {
+          console.log(`[AUTH_RESET] Password reset email dispatched for user ${issued.userId}`);
+        }
+      } else {
+        console.warn(`[AUTH_RESET] RESEND_API_KEY not configured; reset code generated for ${issued.userId} but email not sent.`);
+      }
+
+      return res.json(genericSuccess);
+    } catch (err) {
+      console.error('[AUTH_RESET_ERROR]', err);
+      return res.status(500).json({ success: false, error: 'Could not process reset request. Please try again.' });
+    }
+  });
+
+  // Auth: Reset Password — verifies 6-digit code and updates scrypt credentials in R2
+  app.post('/api/auth/reset-password', authRateLimit, async (req: Request, res: Response) => {
+    await authService.ensureLoaded();
+    const { emailOrUser, code, newPassword } = req.body || {};
+    if (!emailOrUser || !code || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Email/username, 6-digit code, and new password are required.' });
+    }
+
+    const result = await authService.verifyAndResetPassword(String(emailOrUser), String(code), String(newPassword));
+    if (!result.success) {
+      return res.status(400).json({ success: false, error: result.error || 'Password reset failed' });
+    }
+
+    console.log(`[AUTH_RESET_SUCCESS] Password updated for lookup: "${String(emailOrUser).trim().toLowerCase()}"`);
+    return res.json({ success: true, message: 'Password updated successfully. You can now sign in with your new password.' });
   });
 
   // Auth: Update Profile (Strict Authorization Guard)
