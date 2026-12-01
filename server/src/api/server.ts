@@ -1055,6 +1055,15 @@ export function createServer() {
             await connector.purgeAccountByLogin(targetLogin);
           }
         }
+        // Per-user trading account limit guard (Strict Pay-Per-Use default: 1 trading account per user)
+        const limitCheck = connector.checkUserAccountLimit(authSession.userId, targetLogin);
+        if (!limitCheck.allowed) {
+          return res.status(409).json({
+            success: false,
+            error: `Each user can connect up to ${limitCheck.maxPerUser} trading account${limitCheck.maxPerUser === 1 ? '' : 's'}. Please disconnect your existing account first to connect a different one.`,
+            errorCode: 'ACCOUNT_LIMIT_REACHED',
+          });
+        }
       }
 
       // Live mode: quick input check only. Broker verification happens in the background

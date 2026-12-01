@@ -69,9 +69,10 @@ export const App: React.FC = () => {
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isAffiliateModalOpen, setIsAffiliateModalOpen] = useState(false);
   const [pendingEnterTab, setPendingEnterTab] = useState<string | null>(null);
+  const [pendingOpenWizard, setPendingOpenWizard] = useState(false);
   const prevAuthRef = useRef(isAuthenticated);
 
-  // Auto-direct to arena page when authenticated from landing
+  // Auto-direct to arena page when authenticated from landing (and open Connect Wizard if requested)
   useEffect(() => {
     if (!prevAuthRef.current && isAuthenticated) {
       if (pendingEnterTab) {
@@ -79,10 +80,14 @@ export const App: React.FC = () => {
         setPendingEnterTab(null);
       }
       setCurrentView('app');
+      if (pendingOpenWizard) {
+        setIsWizardOpen(true);
+        setPendingOpenWizard(false);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     prevAuthRef.current = isAuthenticated;
-  }, [isAuthenticated, pendingEnterTab]);
+  }, [isAuthenticated, pendingEnterTab, pendingOpenWizard]);
 
   // Detect referral invite code from URL (?ref=...)
   useEffect(() => {
@@ -382,6 +387,7 @@ export const App: React.FC = () => {
   const handleAccountConnected = (newAcc: TradingAccount) => {
     setAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
     fetchAccounts();
+    fetchLeaderboard();
     fetchMetaApiHealth();
   };
 
@@ -545,6 +551,7 @@ export const App: React.FC = () => {
           }}
           onOpenConnectWizard={() => {
             if (!isAuthenticated) {
+              setPendingOpenWizard(true);
               openAuthModal('register');
               return;
             }
@@ -699,6 +706,7 @@ export const App: React.FC = () => {
             className="btn-primary"
             onClick={() => {
               if (!isAuthenticated) {
+                setPendingOpenWizard(true);
                 openAuthModal('register');
                 return;
               }

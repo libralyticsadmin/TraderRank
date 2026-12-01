@@ -56,7 +56,7 @@ const BROKERS: { id: Broker; name: string; tag: string; desc: string; url?: stri
   { id: 'IC_MARKETS', name: 'IC Markets / IC Trading', tag: 'Raw Spread ECN', desc: 'World leader in True ECN raw spread trading & MT4/MT5 accounts', url: 'https://www.ic.com/en/?camp=57406' },
   { id: 'XM', name: 'XM Global', tag: 'MT4 / MT5', desc: 'Connect via MT4/MT5 Gateway with Investor Password' },
   { id: 'XMTrading', name: 'XMTrading (Japan JPY)', tag: 'Tokyo JPY Server', desc: 'Japan regulated JPY base accounts (XMTrading-MT5 / Real)', url: 'https://clicks.pipaffiliates.com/c?c=traderrank_jp' },
-  { id: 'Exness', name: 'Exness', tag: 'Dual Path', desc: 'Official Native REST/WS API or MT4/MT5 Gateway' },
+  { id: 'Exness', name: 'Exness', tag: 'MT4 / MT5', desc: 'Connect via MT4/MT5 Gateway with Investor Password' },
   { id: 'Axiory', name: 'Axiory', tag: 'MT4 / MT5', desc: 'Direct bridge via broker-agnostic Gateway' },
   { id: 'Vantage', name: 'Vantage FX', tag: 'MT4 / MT5', desc: 'Secure read-only investor feed' },
   { id: 'Vanguard', name: 'Vanguard Markets', tag: 'Index & CFDs', desc: 'Institutional index and Forex execution bridge' },
@@ -117,6 +117,9 @@ export function localizeErrorMessage(msg: string | null | undefined, lang: strin
     if (lower.includes('already bound to another') || lower.includes('already connected to another') || lower.includes('account_owned_by_other')) {
       return 'この取引口座は既に他のTradeRankプレイヤーに連携されています。';
     }
+    if (lower.includes('can connect up to') || lower.includes('account_limit_reached')) {
+      return '1アカウントにつき連携できる取引口座は1つまでです。別の口座を連携するには、現在の口座の連携を先に解除してください。';
+    }
   } else if (lang === 'zh') {
     if (lower.includes('server name was not') || lower.includes('server_not_found') || lower.includes('server xmglobal') || lower.includes('.dat file for server')) {
       return '未识别经纪商服务器名称。请从经纪商欢迎邮件或 MT4/MT5 终端复制完全一致的服务器名。';
@@ -144,6 +147,9 @@ export function localizeErrorMessage(msg: string | null | undefined, lang: strin
     }
     if (lower.includes('already bound to another') || lower.includes('already connected to another') || lower.includes('account_owned_by_other')) {
       return '该交易账户已绑定至另一位 TradeRank 玩家。';
+    }
+    if (lower.includes('can connect up to') || lower.includes('account_limit_reached')) {
+      return '每位用户最多可绑定 1 个交易账户。如需绑定其他账户，请先断开当前已绑定的账户。';
     }
   }
   return text;
