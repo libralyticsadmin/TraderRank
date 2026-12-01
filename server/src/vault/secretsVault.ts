@@ -83,6 +83,9 @@ export class SecretsVault implements ISecretsVault {
       success,
       metadata,
     };
+    if (this.auditLogs.length >= 2000) {
+      this.auditLogs.shift();
+    }
     this.auditLogs.push(entry);
 
     // Print sanitized security log (without credential values!)

@@ -195,7 +195,7 @@ export class AiChartAnalyzer {
       emaTrend = 'Bearish Stack (EMA 9 < EMA 21 < EMA 50)';
     } else {
       sentiment = 'RANGING';
-      strengthScore = 45 + Math.round(Math.random() * 15);
+      strengthScore = Math.min(60, Math.max(40, 50 + Math.round((rsi - 50) * 0.4)));
       emaTrend = 'Compressed ribbon consolidation';
     }
 
@@ -204,7 +204,7 @@ export class AiChartAnalyzer {
     const atrPct = (atr / currentPrice) * 100;
     const volatility = atrPct > 0.8 ? 'High (Expansion)' : atrPct > 0.35 ? 'Moderate' : 'Low (Compression)';
 
-    // Formulate Key Observation per Timeframe
+    // Formulate Key Observation per Timeframe (aligned with sentiment so badge and narrative never contradict)
     let keyObservation = '';
     if (tf === '15m') {
       keyObservation =
@@ -215,14 +215,14 @@ export class AiChartAnalyzer {
           : `Tight intraday range; price oscillating between local volume nodes awaiting catalyst.`;
     } else if (tf === '4h') {
       keyObservation =
-        structure === 'HIGHER_HIGHS'
+        sentiment === 'BULLISH' || sentiment === 'BREAKOUT'
           ? `Strong 4H swing structure holding above 50 EMA. Institutional accumulation observed on dip volume.`
-          : structure === 'LOWER_LOWS'
-          ? `4H swing structure making clean lower lows, testing critical demand pool.`
+          : sentiment === 'BEARISH'
+          ? `4H swing structure making lower lows below 50 EMA, testing critical demand pool.`
           : `4H Fair Value Gap (FVG) mitigation underway with price re-testing key equilibrium zone.`;
     } else if (tf === '1D') {
       keyObservation =
-        sentiment === 'BULLISH'
+        sentiment === 'BULLISH' || sentiment === 'BREAKOUT'
           ? `Daily macro trend remains robustly bullish. Daily candles closing consistently above median baseline.`
           : sentiment === 'BEARISH'
           ? `Daily timeframe shows bearish distribution pattern with momentum favoring downside continuation.`
@@ -230,7 +230,7 @@ export class AiChartAnalyzer {
     } else {
       // 1W
       keyObservation =
-        sentiment === 'BULLISH'
+        sentiment === 'BULLISH' || sentiment === 'BREAKOUT'
           ? `Multi-week institutional regime heavily tilted to the upside, targeting major weekly liquidity highs.`
           : sentiment === 'BEARISH'
           ? `Weekly multi-month downtrend intact with lower high rejection on institutional weekly blocks.`
@@ -265,15 +265,25 @@ export class AiChartAnalyzer {
     const low = refBar.low;
     const close = refBar.close;
 
-    // Standard Pivot Point formulas
-    const pivot = (high + low + close) / 3;
-    const r1 = 2 * pivot - low;
-    const s1 = 2 * pivot - high;
-    const r2 = pivot + (high - low);
-    const s2 = pivot - (high - low);
+    // Standard Pivot Point formulas, re-anchored cleanly around currentPrice when price breaks out past prior range
+    const rawPivot = (high + low + close) / 3;
+    const rawR1 = 2 * rawPivot - low;
+    const rawS1 = 2 * rawPivot - high;
+    const rawR2 = rawPivot + (high - low);
+    const rawS2 = rawPivot - (high - low);
 
     // Trade Setup Target calculation
     const atr = Math.max(currentPrice * 0.005, (high - low) * 0.7);
+
+    // Enforce strict level ordering: s2 < s1 < currentPrice < r1 < r2 and s1 <= pivot <= r1
+    const r1 = rawR1 > currentPrice + atr * 0.2 ? rawR1 : currentPrice + atr * 0.9;
+    const r2 = rawR2 > r1 + atr * 0.3 ? rawR2 : r1 + atr * 1.1;
+    const s1 = rawS1 < currentPrice - atr * 0.2 ? rawS1 : currentPrice - atr * 0.9;
+    const s2 = rawS2 < s1 - atr * 0.3 ? rawS2 : s1 - atr * 1.1;
+    const pivot = rawPivot >= s1 && rawPivot <= r1 ? rawPivot : currentPrice;
+
+    const decimals = currentPrice < 10 ? 5 : currentPrice < 500 ? 3 : 2;
+    const round = (v: number) => parseFloat(v.toFixed(decimals));
 
     let entryMin: number;
     let entryMax: number;
@@ -285,27 +295,27 @@ export class AiChartAnalyzer {
     const isBull = bias === 'STRONG_BUY' || bias === 'BUY' || (bias === 'NEUTRAL' && currentPrice >= pivot);
 
     if (isBull) {
-      entryMin = parseFloat((currentPrice - atr * 0.25).toFixed(3));
-      entryMax = parseFloat((currentPrice + atr * 0.15).toFixed(3));
-      stopLoss = parseFloat((Math.min(s1, currentPrice - atr * 1.1)).toFixed(3));
-      tp1 = parseFloat((Math.max(r1, currentPrice + atr * 1.5)).toFixed(3));
-      tp2 = parseFloat((Math.max(r2, currentPrice + atr * 2.8)).toFixed(3));
-      tp3 = parseFloat((r2 + atr * 1.8).toFixed(3));
+      entryMin = round(currentPrice - atr * 0.25);
+      entryMax = round(currentPrice + atr * 0.15);
+      stopLoss = round(Math.min(s1, entryMin - atr * 0.9));
+      tp1 = round(Math.max(r1, entryMax + atr * 1.2));
+      tp2 = round(Math.max(r2, tp1 + atr * 1.2));
+      tp3 = round(tp2 + atr * 1.5);
     } else {
-      entryMin = parseFloat((currentPrice - atr * 0.15).toFixed(3));
-      entryMax = parseFloat((currentPrice + atr * 0.25).toFixed(3));
-      stopLoss = parseFloat((Math.max(r1, currentPrice + atr * 1.1)).toFixed(3));
-      tp1 = parseFloat((Math.min(s1, currentPrice - atr * 1.5)).toFixed(3));
-      tp2 = parseFloat((Math.min(s2, currentPrice - atr * 2.8)).toFixed(3));
-      tp3 = parseFloat((s2 - atr * 1.8).toFixed(3));
+      entryMin = round(currentPrice - atr * 0.15);
+      entryMax = round(currentPrice + atr * 0.25);
+      stopLoss = round(Math.max(r1, entryMax + atr * 0.9));
+      tp1 = round(Math.min(s1, entryMin - atr * 1.2));
+      tp2 = round(Math.min(s2, tp1 - atr * 1.2));
+      tp3 = round(tp2 - atr * 1.5);
     }
 
     return {
-      r2: parseFloat(r2.toFixed(3)),
-      r1: parseFloat(r1.toFixed(3)),
-      pivot: parseFloat(pivot.toFixed(3)),
-      s1: parseFloat(s1.toFixed(3)),
-      s2: parseFloat(s2.toFixed(3)),
+      r2: round(r2),
+      r1: round(r1),
+      pivot: round(pivot),
+      s1: round(s1),
+      s2: round(s2),
       entryZone: [entryMin, entryMax],
       stopLoss,
       tp1,

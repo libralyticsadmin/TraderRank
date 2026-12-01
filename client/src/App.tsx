@@ -120,7 +120,7 @@ export const App: React.FC = () => {
   const [marketStatus, setMarketStatus] = useState<MarketStatus | null>(null);
   const [isRefreshingMarket, setIsRefreshingMarket] = useState(false);
   const [metaApiHealth, setMetaApiHealth] = useState<{ ok: boolean; latencyMs: number; hasTokenConfigured?: boolean } | null>(null);
-  const [r2Status, setR2Status] = useState<{ configured: boolean; bucket: string; ok: boolean; storage: string } | null>(null);
+  const [r2Status, setR2Status] = useState<{ configured: boolean; ok: boolean; storage: string } | null>(null);
 
   // Active modal trader profile
   const [selectedTrader, setSelectedTrader] = useState<TraderProfileData | null>(null);
@@ -650,7 +650,7 @@ export const App: React.FC = () => {
                     gap: '4px',
                     fontWeight: 700,
                   }}
-                  title={`Cloudflare R2 Bucket: ${r2Status.bucket} (${r2Status.storage})`}
+                  title={`Cloudflare R2 Storage (${r2Status.storage})`}
                 >
                   <Cloud size={11} color="#f48120" />
                   R2 Cloud

@@ -31,7 +31,7 @@ import { DailyIntelService } from '../market/dailyIntelService.js';
 import { TournamentService } from '../services/tournamentService.js';
 import { authService, SessionPayload } from '../services/authService.js';
 import { onboardingService } from '../services/onboardingService.js';
-import { ensureLegacyIdentityMigration } from '../services/legacyIdentityMigration.js';
+import { ensureLegacyIdentityMigration, LEGACY_IDENTITIES } from '../services/legacyIdentityMigration.js';
 import { accountHealthService } from '../services/accountHealthService.js';
 import { startServiceHealthMonitor, getServiceStatus } from '../services/serviceHealthMonitor.js';
 import { getMetricsSnapshot } from '../utils/externalCall.js';
@@ -42,6 +42,7 @@ import { getStreakStatus, getEffectiveClaimedDays, isStreakBroken, XP_RULES, cal
 
 export function createServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const server = http.createServer(app);
 
   // Allowed origin patterns for CORS and WebSocket handshake
@@ -49,7 +50,6 @@ export function createServer() {
     /^https:\/\/(www\.)?traderank\.live$/,
     /^https:\/\/(www\.)?traderrank\.live$/,
     /^https:\/\/traderrank.*\.onrender\.com$/,
-    /^https:\/\/.*\.vercel\.app$/,
     /^http:\/\/localhost(:\d+)?$/,
     /^http:\/\/127\.0\.0\.1(:\d+)?$/,
   ];
@@ -81,6 +81,7 @@ export function createServer() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-XSS-Protection', '0');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
@@ -107,8 +108,9 @@ export function createServer() {
   const createRateLimiter = (windowMs: number, maxRequests: number, label: string) => {
     return (req: Request, res: Response, next: () => void) => {
       if (process.env.NODE_ENV === 'test') return next();
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const key = `${label}:${ip}`;
+      const cfIp = req.headers['cf-connecting-ip'];
+      const clientIp = typeof cfIp === 'string' && cfIp.trim() ? cfIp.trim() : (req.ip || req.socket.remoteAddress || 'unknown');
+      const key = `${label}:${clientIp}`;
       const now = Date.now();
       const entry = rateLimitStore.get(key);
 
@@ -502,9 +504,17 @@ export function createServer() {
     return map;
   }
 
+  const isProtectedBenchmarkUser = (userId?: string | null): boolean => {
+    const cleanNoU = String(userId || '').trim().toLowerCase().replace(/^u_/, '');
+    if (!cleanNoU) return false;
+    return LEGACY_IDENTITIES.some(id => id.userId.toLowerCase().replace(/^u_/, '') === cleanNoU);
+  };
+
   const loadUserProfilesFromR2 = async () => {
     try {
       await ensureLegacyIdentityMigration();
+      // Wait for auth credentials before any orphan checks to prevent race-condition data wipes
+      await authService.ensureLoaded();
       const saved = await r2Storage.getJson<Record<string, any>>(USER_PROFILES_R2_KEY);
       if (saved && typeof saved === 'object') {
         for (const [k, v] of Object.entries(saved)) {
@@ -523,10 +533,20 @@ export function createServer() {
         invalidateCanonicalStatsCache();
       }
 
+      // Fail-closed: only scrub orphans when credentials were verified loaded from storage
+      if (!authService.isLoadedSuccessfully()) {
+        console.warn('[BOOT] Skipping orphan scrub because auth credentials did not load cleanly.');
+        return;
+      }
+
       // Auto-scrub orphaned accounts whose owner profile or credentials don't exist
       for (const acc of connector.getAllAccountRecords()) {
         if (acc.userId && !AccountConnectorService.isSyntheticOwnerId(acc.userId)) {
-          const ownerExists = userProfiles.has(acc.userId) || authService.getCredential(acc.userId);
+          if (isProtectedBenchmarkUser(acc.userId)) continue;
+          const cleanNoU = acc.userId.toLowerCase().replace(/^u_/, '');
+          const ownerExists =
+            userProfiles.has(acc.userId) ||
+            Boolean(authService.getCredential(acc.userId) || authService.getCredential(cleanNoU) || authService.getCredential(`u_${cleanNoU}`));
           if (!ownerExists) {
             console.log(`[BOOT] Purging orphaned account ${acc.id} (${acc.accountNumber}) with deleted owner ${acc.userId}`);
             await connector.purgeAccountByLogin(acc.accountNumber);
@@ -536,10 +556,9 @@ export function createServer() {
 
       // Auto-scrub orphaned profiles whose credentials don't exist
       let dirtyProfiles = false;
-      const benchmarkSystemId = Buffer.from('enpaZW16eno=', 'base64').toString('ascii').toLowerCase();
       for (const [uid, prof] of Array.from(userProfiles.entries())) {
         const cleanNoU = uid.toLowerCase().replace(/^u_/, '');
-        if (cleanNoU === benchmarkSystemId) continue; // preserve benchmark competitor
+        if (isProtectedBenchmarkUser(uid) || prof?.isProtected) continue; // preserve benchmark competitor
         const cred = authService.getCredential(uid) || authService.getCredential(cleanNoU) || authService.getCredential(`u_${cleanNoU}`);
         if (!cred) {
           console.log(`[BOOT] Purging orphaned profile ${uid} (@${prof?.username}) without valid credentials`);
@@ -650,10 +669,30 @@ export function createServer() {
     console.log(`[AUTH_LOGIN_SUCCESS] User logged in: "${cred.username}" (${cred.userId})`);
 
     const targetUserId = cred.userId;
-    const user = userProfiles.get(targetUserId);
+    let user = userProfiles.get(targetUserId);
 
     if (!user) {
-      return res.status(401).json({ success: false, error: 'User profile not found' });
+      // Self-heal profile if credentials exist and password verified cleanly
+      user = {
+        id: targetUserId,
+        username: cred.username,
+        email: cred.email,
+        avatarSymbol: 'zap',
+        traderTitle: 'Verified Market Trader',
+        bio: '',
+        tradingStyle: 'DAY_TRADER',
+        primaryBroker: 'XM',
+        country: 'Global',
+        joinedAt: 'Member',
+        registeredAt: cred.createdAt || new Date().toISOString(),
+        level: 1,
+        xp: 0,
+        rank: 99,
+        currencyPreference: 'AUTO',
+        methodology: { technical: 40, fundamental: 35, intuition: 25 },
+      };
+      userProfiles.set(targetUserId, user);
+      await persistUserProfilesToR2().catch(() => {});
     }
 
     if (!user.registeredAt) {
@@ -661,7 +700,11 @@ export function createServer() {
     }
 
     const token = authService.createSessionToken(user.id, user.username);
-    return res.json({ success: true, token, user });
+    return res.json({
+      success: true,
+      token,
+      user: isProtectedBenchmarkUser(user.id) ? { ...user, isProtected: true } : user,
+    });
   });
 
   // Auth: Update Profile (Strict Authorization Guard)
@@ -770,9 +813,7 @@ export function createServer() {
     }
 
     const targetUserId = authSession.userId;
-    const cleanNoU = targetUserId.toLowerCase().replace(/^u_/, '');
-    const benchmarkSystemId = Buffer.from('enpaZW16eno=', 'base64').toString('ascii').toLowerCase();
-    if (cleanNoU === benchmarkSystemId) {
+    if (isProtectedBenchmarkUser(targetUserId)) {
       console.warn(`[AUTH_DELETE_ACCOUNT] Blocked attempt to delete protected benchmark user: "${authSession.username}" (${targetUserId})`);
       return res.status(403).json({ success: false, error: 'Benchmark and system showcase accounts cannot be deleted.' });
     }
@@ -840,8 +881,8 @@ export function createServer() {
     return res.json({ success: true, total: list.length, users: list });
   });
 
-  // Database / Storage Health Status
-  app.get('/api/database/status', async (_req: Request, res: Response) => {
+  // Database / Storage Health Status (Admin-only to prevent internal path/bucket disclosure)
+  app.get('/api/database/status', requireAdminAuth, async (_req: Request, res: Response) => {
     const r2Status = await r2Storage.testConnection();
     return res.json({
       status: 'OPERATIONAL',
@@ -1855,14 +1896,22 @@ export function createServer() {
     }
   });
 
-  // 17. Cloudflare R2 Cloud Storage Endpoints
+  // 17. Cloudflare R2 Cloud Storage Endpoints (Public sanitized status, cached 30s)
+  let cachedR2PublicStatus: { data: { configured: boolean; ok: boolean; storage: string; latencyMs: number }; expiresAt: number } | null = null;
   app.get('/api/storage/r2/status', async (_req: Request, res: Response) => {
+    const now = Date.now();
+    if (cachedR2PublicStatus && cachedR2PublicStatus.expiresAt > now) {
+      return res.json(cachedR2PublicStatus.data);
+    }
     const status = await r2Storage.testConnection();
-    res.json({
+    const sanitized = {
       configured: r2Storage.isConfigured(),
-      bucket: r2Storage.getBucketName(),
-      ...status,
-    });
+      ok: status.ok,
+      storage: status.storage,
+      latencyMs: status.latencyMs,
+    };
+    cachedR2PublicStatus = { data: sanitized, expiresAt: now + 30_000 };
+    res.json(sanitized);
   });
 
   app.post('/api/storage/r2/snapshot/leaderboard/:tournamentId', requireAdminAuth, async (req: Request, res: Response) => {
@@ -1900,11 +1949,22 @@ export function createServer() {
   ];
   const clientDistPath = candidatePaths.find(p => fs.existsSync(p));
   if (clientDistPath) {
-    app.use(express.static(clientDistPath));
+    app.use(
+      express.static(clientDistPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (req: Request, res: Response, next) => {
       if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
         return next();
       }
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(clientDistPath, 'index.html'));
     });
   }

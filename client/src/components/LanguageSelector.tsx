@@ -73,7 +73,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ variant = 'h
             e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.12)';
           }
         }}
-        aria-label="Select Language"
+        title="Select Language"
       >
         <Globe size={15} style={{ color: '#00F0FF', flexShrink: 0 }} />
         <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

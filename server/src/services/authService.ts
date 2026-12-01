@@ -45,6 +45,7 @@ export class AuthService {
   })();
   private readonly TOKEN_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7 days
   private loadPromise: Promise<void> | null = null;
+  private loadedSuccessfully = false;
 
   private constructor() {
     this.loadPromise = this.loadCredentials().catch(() => {});
@@ -55,6 +56,10 @@ export class AuthService {
       this.loadPromise = this.loadCredentials().catch(() => {});
     }
     await this.loadPromise;
+  }
+
+  public isLoadedSuccessfully(): boolean {
+    return this.loadedSuccessfully;
   }
 
   public static getInstance(): AuthService {
@@ -153,7 +158,9 @@ export class AuthService {
           }
         }
       }
+      this.loadedSuccessfully = true;
     } catch (err) {
+      this.loadedSuccessfully = false;
       console.error('[AuthService] Fatal: Could not safely load credentials from storage:', err);
       throw err;
     }

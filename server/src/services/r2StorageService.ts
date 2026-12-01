@@ -174,7 +174,7 @@ export class R2StorageService {
         Bucket: this.config.bucketName,
         MaxKeys: 1,
       });
-      await this.client.send(cmd);
+      await this.client.send(cmd, { abortSignal: AbortSignal.timeout(5000) });
       return {
         ok: true,
         message: `Connected to Cloudflare R2 bucket: ${this.config.bucketName}`,

@@ -46,6 +46,30 @@ describe('AiChartAnalyzer - Multi-Timeframe Chart Analysis (15m, 4h, 1D, 1W)', (
     expect(report.keyLevels.stopLoss).toBeGreaterThan(0);
     expect(report.keyLevels.tp2).toBeGreaterThan(0);
 
+    // Strictly monotonic TP ordering and valid R1/S1 relative to spot
+    const spot = report.timeframes.m15.currentPrice;
+    if (spot > 0) {
+      expect(report.keyLevels.r1).toBeGreaterThan(spot);
+      expect(report.keyLevels.r2).toBeGreaterThan(report.keyLevels.r1);
+      expect(report.keyLevels.s1).toBeLessThan(spot);
+      expect(report.keyLevels.s2).toBeLessThan(report.keyLevels.s1);
+    }
+    const isBull =
+      report.bias === 'STRONG_BUY' ||
+      report.bias === 'BUY' ||
+      (report.bias === 'NEUTRAL' && spot >= report.keyLevels.pivot);
+    if (isBull) {
+      expect(report.keyLevels.stopLoss).toBeLessThan(report.keyLevels.entryZone[0]);
+      expect(report.keyLevels.tp1).toBeGreaterThan(report.keyLevels.entryZone[1]);
+      expect(report.keyLevels.tp2).toBeGreaterThan(report.keyLevels.tp1);
+      expect(report.keyLevels.tp3).toBeGreaterThan(report.keyLevels.tp2);
+    } else {
+      expect(report.keyLevels.stopLoss).toBeGreaterThan(report.keyLevels.entryZone[1]);
+      expect(report.keyLevels.tp1).toBeLessThan(report.keyLevels.entryZone[0]);
+      expect(report.keyLevels.tp2).toBeLessThan(report.keyLevels.tp1);
+      expect(report.keyLevels.tp3).toBeLessThan(report.keyLevels.tp2);
+    }
+
     // Verify narrative and catalysts
     expect(report.summary.length).toBeGreaterThan(20);
     expect(report.tacticalPlan.length).toBeGreaterThan(20);

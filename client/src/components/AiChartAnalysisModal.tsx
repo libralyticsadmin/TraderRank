@@ -26,6 +26,8 @@ interface AiChartAnalysisModalProps {
   symbol: string;
   onTogglePlotLevels: (enabled: boolean, report: AiChartAnalysisReport | null) => void;
   isPlottedOnChart: boolean;
+  initialReport?: AiChartAnalysisReport | null;
+  onReportLoaded?: (report: AiChartAnalysisReport) => void;
 }
 
 export const AiChartAnalysisModal: React.FC<AiChartAnalysisModalProps> = ({
@@ -34,10 +36,12 @@ export const AiChartAnalysisModal: React.FC<AiChartAnalysisModalProps> = ({
   symbol,
   onTogglePlotLevels,
   isPlottedOnChart,
+  initialReport,
+  onReportLoaded,
 }) => {
   const { t } = useTranslation();
-  const [report, setReport] = useState<AiChartAnalysisReport | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [report, setReport] = useState<AiChartAnalysisReport | null>(initialReport || null);
+  const [isLoading, setIsLoading] = useState<boolean>(!initialReport);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [activeTfTab, setActiveTfTab] = useState<'ALL' | '15m' | '4h' | '1D' | '1W'>('ALL');
 
@@ -50,6 +54,7 @@ export const AiChartAnalysisModal: React.FC<AiChartAnalysisModalProps> = ({
       if (res.ok) {
         const data = (await res.json()) as AiChartAnalysisReport;
         setReport(data);
+        onReportLoaded?.(data);
       }
     } catch (err) {
       console.error('Failed to fetch AI chart analysis', err);
@@ -61,9 +66,14 @@ export const AiChartAnalysisModal: React.FC<AiChartAnalysisModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      fetchAnalysis(false);
+      if (initialReport && initialReport.symbol === symbol) {
+        setReport(initialReport);
+        setIsLoading(false);
+      } else {
+        fetchAnalysis(false);
+      }
     }
-  }, [isOpen, symbol]);
+  }, [isOpen, symbol, initialReport]);
 
   if (!isOpen) return null;
 
@@ -220,6 +230,8 @@ export const AiChartAnalysisModal: React.FC<AiChartAnalysisModalProps> = ({
 
             <button
               onClick={onClose}
+              aria-label="Close AI analysis modal"
+              title="Close"
               style={{
                 background: 'rgba(255, 255, 255, 0.05)',
                 border: '1px solid var(--border-subtle)',

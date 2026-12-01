@@ -227,9 +227,19 @@ export const MarketLivePricesTicker: React.FC = () => {
     return () => clearInterval(jitter);
   }, []);
 
+  const formatLiveSpread = (symbol: string, bid: number, ask: number): string => {
+    const diff = Math.max(0, ask - bid);
+    if (symbol.includes('BTC')) return `$${diff.toFixed(2)}`;
+    if (symbol === 'US30') return `${diff.toFixed(1)} pts`;
+    if (symbol.includes('XAU')) return `${(diff * 10).toFixed(1)} pips`;
+    if (symbol.includes('MCL') || symbol.includes('OIL')) return `$${diff.toFixed(2)}`;
+    if (symbol.includes('JPY')) return `${(diff * 100).toFixed(1)} pips`;
+    return `${(diff * 10000).toFixed(1)} pips`;
+  };
+
   const formatPrice = (symbol: string, price: number) => {
     if (symbol.includes('JPY')) return price.toFixed(3);
-    if (symbol.includes('BTC') || symbol.includes('XAU') || symbol === 'US30') return price.toFixed(2);
+    if (symbol.includes('BTC') || symbol.includes('XAU') || symbol.includes('MCL') || symbol === 'US30') return price.toFixed(2);
     return price.toFixed(5);
   };
 
@@ -295,7 +305,7 @@ export const MarketLivePricesTicker: React.FC = () => {
                 {/* Bottom Row: Spread & Tag */}
                 <div className="market-pair-footer">
                   <span className="market-spread-tag">
-                    {t.marketTicker.spread} <strong>{pair.spreadPips}</strong>
+                    {t.marketTicker.spread} <strong>{formatLiveSpread(pair.symbol, pair.bid, pair.ask)}</strong>
                   </span>
                   <span className="market-perf-tag">{getPairTag(pair)}</span>
                 </div>

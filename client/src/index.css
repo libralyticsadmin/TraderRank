@@ -1476,8 +1476,8 @@ body {
 }
 
 .change-down {
-  background: rgba(244, 63, 94, 0.18);
-  color: var(--accent-red);
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
 }
 
 .market-pair-rates {
@@ -1494,9 +1494,9 @@ body {
 }
 
 .rate-label {
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
-  color: var(--text-faint);
+  color: #94a3b8;
 }
 
 .rate-val {
@@ -1505,9 +1505,9 @@ body {
 }
 
 .rate-divider {
-  color: var(--text-faint);
+  color: #94a3b8;
   font-size: 10px;
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
 .text-tiffany {
@@ -1522,14 +1522,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 8px;
-  color: var(--text-faint);
-  padding-top: 2px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.05);
+  gap: 10px;
+  font-size: 9px;
+  color: #94a3b8;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.market-spread-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .market-spread-tag strong {
-  color: var(--text-muted);
+  color: #cbd5e1;
 }
 
 .market-perf-tag {
@@ -1537,6 +1543,9 @@ body {
   color: var(--tiffany-light);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* =====================================================================
@@ -1795,9 +1804,43 @@ html, body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding: 14px 24px;
 }
-@media (max-width: 640px) {
+
+.landing-header-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+
+.landing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
   .landing-header {
-    padding: 10px 14px;
+    padding: 10px 12px;
+  }
+  .landing-header-arena-btn {
+    display: none !important;
+  }
+  .landing-header-inner {
+    gap: 8px;
+  }
+  .landing-header-actions {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  .landing-header-inner {
+    flex-wrap: wrap;
+    row-gap: 8px;
   }
 }
 

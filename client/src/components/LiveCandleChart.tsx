@@ -1859,7 +1859,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
           marginBottom: '14px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
           {/* Symbol Select Buttons */}
           <div
             style={{
@@ -1870,6 +1870,8 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
               border: '1px solid var(--border-subtle)',
               overflowX: 'auto',
               maxWidth: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
               WebkitOverflowScrolling: 'touch',
             }}
           >
@@ -2630,7 +2632,7 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <strong style={{ color: '#fff', fontSize: '13px' }}>
-            {symbol === 'MCL1!' ? 'MCL1! (WTI Crude Oil • OANDA / NYMEX)' : symbol} • {timeframe.toUpperCase()}
+            {symbol === 'MCL1!' ? 'MCL1! (WTI Crude Oil • OANDA / NYMEX)' : symbol} • {TIMEFRAMES.find(tf => tf.id === timeframe)?.label || timeframe}
           </strong>
           {activeBar && (
             <>
@@ -2965,6 +2967,8 @@ export const LiveCandleChart: React.FC<LiveCandleChartProps> = ({
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
         symbol={symbol}
+        initialReport={activeAiReport}
+        onReportLoaded={setActiveAiReport}
         onTogglePlotLevels={(enabled, rep) => {
           setIsAiPlottedOnChart(enabled);
           if (rep) setActiveAiReport(rep);

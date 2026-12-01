@@ -151,11 +151,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <div style={{ backgroundColor: '#080b11', color: '#ffffff', minHeight: '100vh', overflowX: 'hidden' }}>
       {/* Top Floating Glass Navigation */}
       <header className="landing-header">
-        <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="landing-header-inner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flexShrink: 1 }}>
             <BrandLogo
-              size={36}
-              textSize={19}
+              size={34}
+              textSize={18}
               onClick={() => {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
@@ -171,15 +171,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 color: '#00F0FF',
                 border: '1px solid rgba(0, 240, 255, 0.3)',
                 letterSpacing: '0.5px',
+                whiteSpace: 'nowrap',
               }}
             >
               {t.nav.proLeague}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="landing-header-actions">
             <LanguageSelector />
             <button
+              className="landing-header-arena-btn"
               onClick={() => onEnterApp()}
               style={{
                 background: 'linear-gradient(135deg, #00F0FF 0%, #00DAC6 100%)',
@@ -208,6 +210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </header>
 
+      <main>
       {/* Live Moving Trade Bulletin (Motion Graphic Spot Ticker) */}
       <div style={{ maxWidth: '1280px', margin: '10px auto 0', padding: '0 12px' }}>
         <LiveTradeBulletin onSelectTrader={onSelectTrader} />
@@ -323,8 +326,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div style={{ fontSize: '11px', color: '#848E9C', marginBottom: '4px', fontWeight: 600 }}>{t.landing.verifiedPnlBadge}</div>
               <div style={{ fontSize: '22px', fontWeight: 900, color: '#00F0FF' }}>
                 {platformTotals
-                  ? `+${platformTotals.totalWinningPips.toLocaleString()}p (${platformTotals.totalTrades})`
-                  : '576 Fills'}
+                  ? `+${platformTotals.totalWinningPips.toLocaleString()}p Gross (${platformTotals.totalTrades} Fills)`
+                  : 'Verified Fills'}
               </div>
             </div>
             <div>
@@ -876,6 +879,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </button>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
       <footer style={{ padding: '40px 24px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', backgroundColor: '#05070a', textAlign: 'center' }}>

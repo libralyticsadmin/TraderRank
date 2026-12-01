@@ -63,6 +63,7 @@ export const ProfileEditModal: React.FC = () => {
   const [customUrlInput, setCustomUrlInput] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [confirmDeleteUsername, setConfirmDeleteUsername] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1280,6 +1281,53 @@ export const ProfileEditModal: React.FC = () => {
                     ? '确定要永久删除该账户吗？您绑定的所有实盘经纪商账户及天梯排位数据都将被永久抹除。'
                     : 'Are you sure you want to permanently delete your account? All linked accounts and leaderboard history will be erased.'}
                 </div>
+                {(user as any)?.isBenchmark || (user as any)?.isProtected ? (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(0, 240, 255, 0.1)',
+                      border: '1px solid rgba(0, 240, 255, 0.3)',
+                      color: '#00F0FF',
+                      fontSize: '12px',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    🔒 <strong>Protected Benchmark Account:</strong> This verified benchmark competitor cannot be deleted.
+                  </div>
+                ) : (
+                  <div style={{ marginBottom: '12px' }}>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#cbd5e1', marginBottom: '6px' }}>
+                      {language === 'ja'
+                        ? `確認のため、ユーザー名（${user?.username || ''}）を入力してください：`
+                        : language === 'zh'
+                        ? `请输入您的用户名（${user?.username || ''}）以确认删除：`
+                        : `Type your username (${user?.username || ''}) to confirm:`}
+                    </label>
+                    <input
+                      type="text"
+                      value={confirmDeleteUsername}
+                      onChange={e => setConfirmDeleteUsername(e.target.value)}
+                      placeholder={user?.username || ''}
+                      disabled={isDeleting}
+                      autoComplete="off"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '6px',
+                        background: 'rgba(0, 0, 0, 0.45)',
+                        border:
+                          confirmDeleteUsername.trim().toLowerCase() === (user?.username || '').toLowerCase()
+                            ? '1px solid rgba(239, 68, 68, 0.8)'
+                            : '1px solid rgba(255, 255, 255, 0.18)',
+                        color: '#ffffff',
+                        fontSize: '12px',
+                        boxSizing: 'border-box',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+                )}
                 {deleteError && (
                   <div style={{ color: '#f87171', fontSize: '12px', marginBottom: '10px' }}>
                     {deleteError}
@@ -1288,7 +1336,7 @@ export const ProfileEditModal: React.FC = () => {
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    onClick={() => { setShowDeleteConfirm(false); setDeleteError(''); }}
+                    onClick={() => { setShowDeleteConfirm(false); setConfirmDeleteUsername(''); setDeleteError(''); }}
                     disabled={isDeleting}
                     style={{
                       padding: '7px 14px',
@@ -1306,6 +1354,8 @@ export const ProfileEditModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
+                      const isProtected = (user as any)?.isBenchmark || (user as any)?.isProtected;
+                      if (isProtected || confirmDeleteUsername.trim().toLowerCase() !== (user?.username || '').toLowerCase()) return;
                       setIsDeleting(true);
                       setDeleteError('');
                       const res = await deleteAccount();
@@ -1314,10 +1364,16 @@ export const ProfileEditModal: React.FC = () => {
                         setIsDeleting(false);
                       } else {
                         setShowDeleteConfirm(false);
+                        setConfirmDeleteUsername('');
                         closeProfileModal();
                       }
                     }}
-                    disabled={isDeleting}
+                    disabled={
+                      isDeleting ||
+                      (user as any)?.isBenchmark ||
+                      (user as any)?.isProtected ||
+                      confirmDeleteUsername.trim().toLowerCase() !== (user?.username || '').toLowerCase()
+                    }
                     style={{
                       padding: '7px 16px',
                       borderRadius: '6px',
@@ -1326,7 +1382,20 @@ export const ProfileEditModal: React.FC = () => {
                       color: '#ffffff',
                       fontSize: '12px',
                       fontWeight: 800,
-                      cursor: isDeleting ? 'wait' : 'pointer',
+                      opacity:
+                        isDeleting ||
+                        (user as any)?.isBenchmark ||
+                        (user as any)?.isProtected ||
+                        confirmDeleteUsername.trim().toLowerCase() !== (user?.username || '').toLowerCase()
+                          ? 0.4
+                          : 1,
+                      cursor:
+                        isDeleting ||
+                        (user as any)?.isBenchmark ||
+                        (user as any)?.isProtected ||
+                        confirmDeleteUsername.trim().toLowerCase() !== (user?.username || '').toLowerCase()
+                          ? 'not-allowed'
+                          : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '6px',
