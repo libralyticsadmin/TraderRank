@@ -157,9 +157,85 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
     expect(OnboardingService.classifyError('MetaApi provisioning failed (400): bad password')).toBe('INVALID_CREDENTIALS');
     expect(OnboardingService.classifyError('MetaApi provisioning failed (404): not found')).toBe('SERVER_NOT_FOUND');
     expect(OnboardingService.classifyError('MetaApi provisioning failed (401): invalid token')).toBe('INTEGRATION_ERROR');
+    expect(OnboardingService.classifyError('MetaApi provisioning failed (402): Insufficient balance')).toBe('QUOTA_EXCEEDED');
     expect(OnboardingService.classifyError('MetaApi provisioning failed (403): Resource slots limit exceeded')).toBe('QUOTA_EXCEEDED');
     expect(OnboardingService.classifyError('MetaApi provisioning failed (429): slow down')).toBeNull();
     expect(OnboardingService.classifyError('MetaApi provisioning failed (503): unavailable')).toBeNull();
     expect(OnboardingService.classifyError('fetch failed')).toBeNull();
   });
+
+  it('onboards 5 different users across multiple brokers concurrently with strict tenant isolation', async () => {
+    const suffix = Date.now().toString().slice(-4);
+    const multiUsers = [
+      { userId: `u_multi_1_${suffix}`, username: `TraderOne_${suffix}`, broker: 'XM' as const, login: `71001${suffix}`, server: 'XMGlobal-MT5 10', balance: 1100 },
+      { userId: `u_multi_2_${suffix}`, username: `TraderTwo_${suffix}`, broker: 'Exness' as const, login: `71002${suffix}`, server: 'Exness-MT5Real', balance: 2200 },
+      { userId: `u_multi_3_${suffix}`, username: `TraderThree_${suffix}`, broker: 'IC_MARKETS' as const, login: `71003${suffix}`, server: 'ICMarketsSC-Live01', balance: 3300 },
+      { userId: `u_multi_4_${suffix}`, username: `TraderFour_${suffix}`, broker: 'Axiory' as const, login: `71004${suffix}`, server: 'Axiory-Live 01', balance: 4400 },
+      { userId: `u_multi_5_${suffix}`, username: `TraderFive_${suffix}`, broker: 'Vantage' as const, login: `71005${suffix}`, server: 'VantageFX-Live 2', balance: 5500 },
+    ];
+
+    const idByLogin = new Map(multiUsers.map((u, idx) => [u.login, `meta_multi_${idx + 1}_${suffix}`]));
+    const userByMetaId = new Map(multiUsers.map((u, idx) => [`meta_multi_${idx + 1}_${suffix}`, u]));
+
+    stubFetch((url, init) => {
+      if (url.endsWith('/users/current/accounts') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}'));
+        return { status: 201, body: { id: idByLogin.get(String(body.login)), state: 'DEPLOYED' } };
+      }
+      if (url.endsWith('/users/current/accounts')) return { status: 200, body: [] };
+      const stateMatch = url.match(/\/accounts\/(meta_multi_[^/]+)$/);
+      if (stateMatch && userByMetaId.has(stateMatch[1])) {
+        return { status: 200, body: { state: 'DEPLOYED', connectionStatus: 'CONNECTED', region: 'london' } };
+      }
+      const infoMatch = url.match(/\/accounts\/(meta_multi_[^/]+)\/account-information$/);
+      if (infoMatch) {
+        const u = userByMetaId.get(infoMatch[1]);
+        if (u) {
+          return {
+            status: 200,
+            body: {
+              platform: 'mt5',
+              broker: u.broker,
+              balance: u.balance,
+              equity: u.balance,
+              margin: 0,
+              freeMargin: u.balance,
+              currency: 'USD',
+              leverage: 500,
+              server: u.server,
+            },
+          };
+        }
+      }
+      if (url.includes('/history-deals/')) return { status: 200, body: [] };
+      return undefined;
+    });
+
+    const jobs = await Promise.all(
+      multiUsers.map(u =>
+        service.startJob(u.userId, u.username, u.broker, {
+          type: 'mt_gateway',
+          broker: u.broker,
+          platform: 'MT5',
+          serverName: u.server,
+          login: u.login,
+          investorPassword: 'readonly123',
+        })
+      )
+    );
+    await service.waitForIdle();
+    for (const j of jobs) {
+      await drive(service, j);
+      expect(j.status).toBe('CONNECTED');
+    }
+
+    const connector = AccountConnectorService.getInstance();
+    for (const u of multiUsers) {
+      const owned = connector.getAccounts(u.userId);
+      expect(owned.length).toBe(1);
+      expect(owned[0].accountNumber).toBe(u.login);
+      expect(owned[0].balance).toBe(u.balance);
+      expect(owned[0].broker).toBe(u.broker);
+    }
+  }, 15000);
 });

@@ -55,6 +55,7 @@ export class AuthService {
   private readonly TOKEN_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7 days
   private loadPromise: Promise<void> | null = null;
   private loadedSuccessfully = false;
+  private persistQueue: Promise<void> = Promise.resolve();
 
   private constructor() {
     this.loadPromise = this.loadCredentials().catch(() => {});
@@ -182,15 +183,20 @@ export class AuthService {
   }
 
   public async persistCredentials(): Promise<void> {
-    const records: Record<string, StoredCredential> = {};
-    const seen = new Set<string>();
-    for (const cred of this.credentials.values()) {
-      if (!seen.has(cred.userId)) {
-        seen.add(cred.userId);
-        records[cred.userId] = cred;
+    const run = this.persistQueue.then(async () => {
+      const records: Record<string, StoredCredential> = {};
+      const seen = new Set<string>();
+      for (const cred of this.credentials.values()) {
+        if (!seen.has(cred.userId)) {
+          seen.add(cred.userId);
+          records[cred.userId] = cred;
+        }
       }
-    }
-    await r2Storage.uploadJson(this.CREDENTIALS_KEY, records, { 'x-traderrank-type': 'auth_credentials' });
+      await r2Storage.uploadJson(this.CREDENTIALS_KEY, records, { 'x-traderrank-type': 'auth_credentials' });
+    });
+    // Keep queue alive even if one persist fails
+    this.persistQueue = run.catch(() => {});
+    return run;
   }
 
   public getCredential(emailOrUserOrId: string): StoredCredential | null {

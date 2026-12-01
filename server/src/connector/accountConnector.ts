@@ -223,6 +223,7 @@ export class AccountConnectorService {
       accountNumber,
       profileUsername: resolvedProfileUsername,
       accountHolderName: existingAcc?.accountHolderName,
+      avatarUrl: this.traderAvatars.get(userId) || this.traderAvatars.get(accountNumber) || existingAcc?.avatarUrl,
       broker,
       integrationType: creds.type,
       platform,
@@ -276,6 +277,13 @@ export class AccountConnectorService {
 
     if (isLiveMetaApi && account.metaApiAccountId) {
       const rawDeals = await this.metaApiClient.getHistoricalDeals(account.metaApiAccountId);
+      if (rawDeals.length > 0) {
+        this.rawDealsCache.set(accountId, rawDeals);
+        this.lastDealSyncAt.set(accountId, Date.now());
+        r2Storage
+          .uploadJson(`trades/raw_deals_${accountNumber}.json`, rawDeals, { 'x-traderrank-type': 'raw_deals' })
+          .catch(() => {});
+      }
       normalizedTrades = this.processRawDealsToTrades(accountId, rawDeals);
     } else {
       const worker = this.orchestrator.getWorkerForAccount(accountId);
@@ -454,18 +462,24 @@ export class AccountConnectorService {
     }
   }
 
+  private ownerPersistQueue: Promise<void> = Promise.resolve();
+
   public async persistAccountOwnersToR2(): Promise<void> {
-    try {
-      const records: Record<string, AccountOwnerRecord> = {};
-      for (const [, v] of this.accountOwners.entries()) {
-        if (v && v.accountNumber) {
-          records[String(v.accountNumber).trim()] = v;
+    const run = this.ownerPersistQueue.then(async () => {
+      try {
+        const records: Record<string, AccountOwnerRecord> = {};
+        for (const [, v] of this.accountOwners.entries()) {
+          if (v && v.accountNumber) {
+            records[String(v.accountNumber).trim()] = v;
+          }
         }
+        await r2Storage.uploadJson('profiles/account_owners.json', records, { 'x-traderrank-type': 'account_owners' });
+      } catch {
+        // ignore
       }
-      await r2Storage.uploadJson('profiles/account_owners.json', records, { 'x-traderrank-type': 'account_owners' });
-    } catch {
-      // ignore
-    }
+    });
+    this.ownerPersistQueue = run.catch(() => {});
+    return run;
   }
 
   public getAccountOwner(accountNumberOrId: string): AccountOwnerRecord | null {

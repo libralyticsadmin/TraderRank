@@ -455,12 +455,17 @@ export function createServer() {
       : []
   );
 
+  let userProfilesPersistQueue: Promise<void> = Promise.resolve();
   const persistUserProfilesToR2 = async () => {
-    const records: Record<string, any> = {};
-    for (const [k, v] of userProfiles.entries()) {
-      records[k] = v;
-    }
-    await r2Storage.uploadJson(USER_PROFILES_R2_KEY, records, { 'x-traderrank-type': 'user_profiles' });
+    const run = userProfilesPersistQueue.then(async () => {
+      const records: Record<string, any> = {};
+      for (const [k, v] of userProfiles.entries()) {
+        records[k] = v;
+      }
+      await r2Storage.uploadJson(USER_PROFILES_R2_KEY, records, { 'x-traderrank-type': 'user_profiles' });
+    });
+    userProfilesPersistQueue = run.catch(() => {});
+    return run;
   };
 
   function extractAuthUser(req: Request): SessionPayload | null {

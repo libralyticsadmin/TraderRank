@@ -19,6 +19,7 @@ import { AccountConnectorService } from '../connector/accountConnector.js';
 import { AuthService } from './authService.js';
 import { r2Storage } from './r2StorageService.js';
 import { alertService } from './alertService.js';
+import { invalidateCanonicalStatsCache } from './canonicalStatsService.js';
 
 export type OnboardingStatus = 'PROVISIONING' | 'CONNECTING' | 'CONNECTED' | 'FAILED';
 export type OnboardingFailureReason =
@@ -455,6 +456,7 @@ export class OnboardingService {
     job.status = 'CONNECTED';
     job.error = undefined;
     await this.revokeCreds(job);
+    invalidateCanonicalStatsCache();
     console.log(`[Onboarding] ${job.id} CONNECTED after ${job.attempts} checks`);
   }
 
@@ -552,7 +554,13 @@ export class OnboardingService {
       return 'RATE_LIMITED';
     }
     const status = Number(message.match(/\((\d{3})\)/)?.[1] || 0);
-    if (/slot|quota|subscription|limit exceeded|too many accounts/i.test(message) && status >= 400 && status < 500 && status !== 429) {
+    if (
+      status === 402 ||
+      (/payment|insufficient.*fund|balance|billing|slot|quota|subscription|limit exceeded|too many accounts/i.test(message) &&
+        status >= 400 &&
+        status < 500 &&
+        status !== 429)
+    ) {
       return 'QUOTA_EXCEEDED';
     }
     if (status === 401 || status === 403) return 'INTEGRATION_ERROR';

@@ -208,16 +208,15 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
 
   const handleBrokerSelect = (broker: Broker) => {
     setSelectedBroker(broker);
-    if (broker === 'Exness') {
-      setSelectedPath('exness_native');
-    } else {
-      setSelectedPath('mt_gateway');
-      if (broker === 'IC_MARKETS') setServerName('ICMarketsSC-Live01');
-      if (broker === 'XM') setServerName('XMGlobal-MT5');
-      if (broker === 'Axiory') setServerName('Axiory-Live 01');
-      if (broker === 'Vantage') setServerName('VantageFX-Live 2');
-      if (broker === 'OTHER') setServerName('MetaQuotes-Demo');
-    }
+    setSelectedPath('mt_gateway');
+    if (broker === 'IC_MARKETS') setServerName('ICMarketsSC-Live01');
+    else if (broker === 'XM') setServerName('XMGlobal-MT5');
+    else if (broker === 'XMTrading') setServerName('XMTrading-MT5');
+    else if (broker === 'Exness') setServerName('Exness-MT5Real');
+    else if (broker === 'Axiory') setServerName('Axiory-Live 01');
+    else if (broker === 'Vantage') setServerName('VantageFX-Live 2');
+    else if (broker === 'Vanguard') setServerName('Vanguard-MT5');
+    else if (broker === 'OTHER') setServerName('');
     setStep(2);
   };
 
@@ -571,14 +570,15 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                 </div>
 
                 <div
-                  className={`broker-card ${selectedPath === 'exness_native' ? 'selected' : ''}`}
-                  onClick={() => setSelectedPath('exness_native')}
+                  className="broker-card"
+                  style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                  title="Direct Exness OpenAPI is coming soon. Please use MT4/MT5 Gateway above."
                 >
                   <Zap size={28} color="#81d8d0" />
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <strong>{t.connector.exnessNativeTitle}</strong>
-                      <span className="brand-badge">B2B / OpenAPI</span>
+                      <span className="brand-badge">Coming Soon</span>
                     </div>
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       {t.connector.exnessNativeDesc}
@@ -770,6 +770,18 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                             setServerName('XMGlobal-MT5');
                           } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
                             setServerName('XMGlobal-Real 1');
+                          }
+                        } else if (selectedBroker === 'XMTrading') {
+                          if (newPlatform === 'MT5' && /real/i.test(serverName)) {
+                            setServerName('XMTrading-MT5');
+                          } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
+                            setServerName('XMTrading-Real 1');
+                          }
+                        } else if (selectedBroker === 'Exness') {
+                          if (newPlatform === 'MT5' && !/mt5/i.test(serverName)) {
+                            setServerName('Exness-MT5Real');
+                          } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
+                            setServerName('Exness-Real1');
                           }
                         } else if (selectedBroker === 'IC_MARKETS') {
                           if (newPlatform === 'MT5' && /live\s*0/i.test(serverName)) {

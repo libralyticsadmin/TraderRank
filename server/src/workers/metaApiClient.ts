@@ -188,6 +188,7 @@ export class MetaApiClient {
 
   private accountListCache: { at: number; accounts: MetaApiProvisionedAccount[] } | null = null;
   private accountListInFlight: Promise<MetaApiProvisionedAccount[]> | null = null;
+  private provisioningInFlight = new Map<string, Promise<{ id: string; isNew: boolean; state: string }>>();
   private static readonly ACCOUNT_LIST_TTL_MS = 30_000;
 
   /**
@@ -247,6 +248,26 @@ export class MetaApiClient {
    * Finds or creates a cloud account record on MetaApi
    */
   public async createOrGetAccount(
+    server: string,
+    login: string,
+    investorPassword: string,
+    platform: 'MT4' | 'MT5' = 'MT5'
+  ): Promise<{ id: string; isNew: boolean; state: string }> {
+    const normalizedServer = normalizeServerName(server);
+    const dedupeKey = `${String(login || '').trim()}@${normalizedServer.toLowerCase()}`;
+    const existingFlight = this.provisioningInFlight.get(dedupeKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const promise = this.createOrGetAccountInner(normalizedServer, login, investorPassword, platform).finally(() => {
+      this.provisioningInFlight.delete(dedupeKey);
+    });
+    this.provisioningInFlight.set(dedupeKey, promise);
+    return promise;
+  }
+
+  private async createOrGetAccountInner(
     server: string,
     login: string,
     investorPassword: string,

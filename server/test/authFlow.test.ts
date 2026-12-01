@@ -287,4 +287,40 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
     });
     expect(newLogin.status).toBe(200);
   });
+
+  it('should register 5 users concurrently without losing credentials or profiles', async () => {
+    const batch = Date.now();
+    const users = Array.from({ length: 5 }, (_, i) => ({
+      username: `BatchTrader_${batch}_${i}`,
+      email: `batch_${batch}_${i}@example.com`,
+      password: `Pass${i}_Secure!`,
+    }));
+
+    const regResponses = await Promise.all(
+      users.map(u =>
+        fetch(`${baseUrl}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(u),
+        })
+      )
+    );
+    for (const r of regResponses) {
+      expect(r.status).toBe(201);
+    }
+
+    // Every concurrently registered user must immediately be able to log in
+    const loginResponses = await Promise.all(
+      users.map(u =>
+        fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailOrUser: u.email, password: u.password }),
+        })
+      )
+    );
+    for (const r of loginResponses) {
+      expect(r.status).toBe(200);
+    }
+  });
 });
