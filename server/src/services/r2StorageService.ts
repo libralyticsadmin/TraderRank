@@ -29,7 +29,7 @@ export class R2StorageService {
   private flushingDirty = false;
   private localBaseDir: string;
 
-  private static readonly R2_REQUEST_TIMEOUT_MS = 5000;
+  private static readonly R2_REQUEST_TIMEOUT_MS = 8000;
   private static readonly R2_CIRCUIT_COOLDOWN_MS = 30_000;
 
   private isR2CircuitOpen(): boolean {
@@ -77,16 +77,36 @@ export class R2StorageService {
     }
   }
 
+  private guardBodyStream(body: unknown): void {
+    const stream = body as { on?: (event: string, listener: (...args: unknown[]) => void) => void } | null | undefined;
+    if (stream && typeof stream.on === 'function') {
+      stream.on('error', () => {
+        // Prevent unhandled stream 'error' events (e.g. aborted ChecksumStream) from crashing Node
+      });
+    }
+  }
+
+  private destroyBodyStream(body: unknown): void {
+    this.guardBodyStream(body);
+    const stream = body as { destroy?: () => void } | null | undefined;
+    try {
+      stream?.destroy?.();
+    } catch {
+      // ignore
+    }
+  }
+
   private async readBodyWithTimeout(body: { transformToString: () => Promise<string> }): Promise<string> {
+    this.guardBodyStream(body);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         body.transformToString(),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`R2 body read timed out after ${R2StorageService.R2_REQUEST_TIMEOUT_MS}ms`)),
-            R2StorageService.R2_REQUEST_TIMEOUT_MS
-          );
+          timer = setTimeout(() => {
+            this.destroyBodyStream(body);
+            reject(new Error(`R2 body read timed out after ${R2StorageService.R2_REQUEST_TIMEOUT_MS}ms`));
+          }, R2StorageService.R2_REQUEST_TIMEOUT_MS);
         }),
       ]);
     } finally {
@@ -145,6 +165,10 @@ export class R2StorageService {
           secretAccessKey: this.config.secretAccessKey,
         },
         maxAttempts: 1,
+        // Cloudflare R2 compatibility: disable AWS SDK v3.729+ automatic CRC32 ChecksumStream
+        // which emits unhandled 'error' events when streams are aborted or skipped.
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
       });
     }
   }
@@ -375,9 +399,11 @@ export class R2StorageService {
           abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS),
         });
         if (res.Body) {
+          this.guardBodyStream(res.Body);
           const remoteMtime = res.LastModified ? res.LastModified.getTime() : 0;
           const isLocalNewer = (localMtime > 0 && remoteMtime > 0 && localMtime > remoteMtime + 1000) || this.dirtyKeys.has(key);
           if (isLocalNewer) {
+            this.destroyBodyStream(res.Body);
             this.markR2Healthy();
             const diskStr = this.readFromLocalDisk(key);
             if (diskStr) {
@@ -448,9 +474,11 @@ export class R2StorageService {
           { abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS) }
         );
         if (!res.Body) throw new Error(`R2 returned no body for ${key}`);
+        this.guardBodyStream(res.Body);
         const remoteMtime = res.LastModified ? res.LastModified.getTime() : 0;
         const isLocalNewer = (localMtime > 0 && remoteMtime > 0 && localMtime > remoteMtime + 1000) || this.dirtyKeys.has(key);
         if (isLocalNewer && fs.existsSync(localFilePath)) {
+          this.destroyBodyStream(res.Body);
           this.markR2Healthy();
           const diskStr = fs.readFileSync(localFilePath, 'utf-8');
           const parsed = JSON.parse(diskStr) as T;
