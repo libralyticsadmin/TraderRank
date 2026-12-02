@@ -1403,20 +1403,24 @@ export class AccountConnectorService {
       await this.persistAccountOwnersToR2();
     }
 
-    this.traderUsernames.delete(userId);
-    this.traderUsernames.delete(cleanUser);
-    this.traderUsernames.delete(cleanNoU);
-    this.traderAvatars.delete(userId);
-    this.traderAvatars.delete(cleanUser);
-    this.traderAvatars.delete(cleanNoU);
+    const usernamesChanged =
+      this.traderUsernames.delete(userId) ||
+      this.traderUsernames.delete(cleanUser) ||
+      this.traderUsernames.delete(cleanNoU);
+    const avatarsChanged =
+      this.traderAvatars.delete(userId) ||
+      this.traderAvatars.delete(cleanUser) ||
+      this.traderAvatars.delete(cleanNoU);
     this.leaderboard.removeTrader(userId);
     import('../services/onboardingService.js')
       .then(m => m.OnboardingService.getInstance().purgeJobsForUser(userId))
       .catch(() => {});
-    await Promise.all([
-      this.persistTraderUsernamesToR2().catch(() => {}),
-      this.persistTraderAvatarsToR2().catch(() => {}),
-    ]);
+    if (usernamesChanged || avatarsChanged) {
+      await Promise.all([
+        usernamesChanged ? this.persistTraderUsernamesToR2().catch(() => {}) : Promise.resolve(),
+        avatarsChanged ? this.persistTraderAvatarsToR2().catch(() => {}) : Promise.resolve(),
+      ]);
+    }
 
     return count;
   }

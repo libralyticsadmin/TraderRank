@@ -24,7 +24,75 @@ export class R2StorageService {
   private inMemoryFallback = new Map<string, string>();
   private writeQueues = new Map<string, Promise<unknown>>();
   private dirtyKeys = new Set<string>();
+  private dirtyMetadata = new Map<string, Record<string, string> | undefined>();
+  private r2UnhealthyUntil = 0;
+  private flushingDirty = false;
   private localBaseDir: string;
+
+  private static readonly R2_REQUEST_TIMEOUT_MS = 5000;
+  private static readonly R2_CIRCUIT_COOLDOWN_MS = 30_000;
+
+  private isR2CircuitOpen(): boolean {
+    return Date.now() < this.r2UnhealthyUntil;
+  }
+
+  private markR2Failure(key: string, err: unknown): void {
+    const wasOpen = this.isR2CircuitOpen();
+    this.r2UnhealthyUntil = Date.now() + R2StorageService.R2_CIRCUIT_COOLDOWN_MS;
+    if (!wasOpen) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[R2StorageService] R2 unreachable on ${key} (${msg}); failing over to local disk for 30s`);
+    }
+  }
+
+  private markR2Healthy(): void {
+    const wasUnhealthy = this.r2UnhealthyUntil > 0;
+    this.r2UnhealthyUntil = 0;
+    if (wasUnhealthy && this.dirtyKeys.size > 0 && !this.flushingDirty) {
+      this.flushDirtyKeysToCloud().catch(() => {});
+    }
+  }
+
+  private async flushDirtyKeysToCloud(): Promise<void> {
+    if (!this.client || this.flushingDirty || this.dirtyKeys.size === 0) return;
+    this.flushingDirty = true;
+    try {
+      for (const key of Array.from(this.dirtyKeys)) {
+        if (this.isR2CircuitOpen()) break;
+        const bodyStr = this.inMemoryFallback.get(key) || this.readFromLocalDisk(key);
+        if (!bodyStr) {
+          this.dirtyKeys.delete(key);
+          continue;
+        }
+        try {
+          await this.performCloudUpload(key, bodyStr, this.dirtyMetadata.get(key));
+          this.dirtyKeys.delete(key);
+          this.dirtyMetadata.delete(key);
+        } catch {
+          break;
+        }
+      }
+    } finally {
+      this.flushingDirty = false;
+    }
+  }
+
+  private async readBodyWithTimeout(body: { transformToString: () => Promise<string> }): Promise<string> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        body.transformToString(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`R2 body read timed out after ${R2StorageService.R2_REQUEST_TIMEOUT_MS}ms`)),
+            R2StorageService.R2_REQUEST_TIMEOUT_MS
+          );
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
 
   constructor(customConfig?: Partial<R2Config>) {
     const endpoint = customConfig?.endpoint || process.env.R2_ENDPOINT || '';
@@ -174,7 +242,8 @@ export class R2StorageService {
         Bucket: this.config.bucketName,
         MaxKeys: 1,
       });
-      await this.client.send(cmd, { abortSignal: AbortSignal.timeout(5000) });
+      await this.client.send(cmd, { abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS) });
+      this.markR2Healthy();
       return {
         ok: true,
         message: `Connected to Cloudflare R2 bucket: ${this.config.bucketName}`,
@@ -183,6 +252,7 @@ export class R2StorageService {
         localDatabaseDir,
       };
     } catch (err: unknown) {
+      this.markR2Failure('testConnection', err);
       const msg = err instanceof Error ? err.message : String(err);
       return {
         ok: false,
@@ -203,6 +273,7 @@ export class R2StorageService {
     let localSaved = false;
     let localError: Error | null = null;
     this.dirtyKeys.add(key);
+    this.dirtyMetadata.set(key, metadata);
     try {
       this.saveToLocalDisk(key, bodyStr);
       this.inMemoryFallback.set(key, bodyStr);
@@ -220,6 +291,7 @@ export class R2StorageService {
         try {
           const res = await this.performCloudUpload(key, bodyStr, metadata);
           this.dirtyKeys.delete(key);
+          this.dirtyMetadata.delete(key);
           return res;
         } catch (cloudErr) {
           if (!localSaved) {
@@ -245,8 +317,11 @@ export class R2StorageService {
     const sizeBytes = Buffer.byteLength(bodyStr, 'utf-8');
     const uploadedAt = new Date().toISOString();
 
-    // Sync to Cloudflare R2 Cloud
+    // Sync to Cloudflare R2 Cloud (strict 5s timeout + circuit breaker so auth never hangs)
     if (this.client) {
+      if (this.isR2CircuitOpen()) {
+        throw new Error('R2 circuit open (cooling down after timeout)');
+      }
       const cmd = new PutObjectCommand({
         Bucket: this.config.bucketName,
         Key: key,
@@ -254,14 +329,22 @@ export class R2StorageService {
         ContentType: 'application/json',
         Metadata: metadata,
       });
-      const res = await this.client.send(cmd);
-      return {
-        key,
-        sizeBytes,
-        etag: res.ETag,
-        uploadedAt,
-        storage: 'R2_CLOUD',
-      };
+      try {
+        const res = await this.client.send(cmd, {
+          abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS),
+        });
+        this.markR2Healthy();
+        return {
+          key,
+          sizeBytes,
+          etag: res.ETag,
+          uploadedAt,
+          storage: 'R2_CLOUD',
+        };
+      } catch (err) {
+        this.markR2Failure(key, err);
+        throw err;
+      }
     }
 
     return {
@@ -281,18 +364,21 @@ export class R2StorageService {
       }
     } catch {}
 
-    // 1. Try Cloudflare R2 first
-    if (this.client) {
+    // 1. Try Cloudflare R2 first (strict 5s timeout; skip immediately if circuit is open)
+    if (this.client && !this.isR2CircuitOpen()) {
       try {
         const cmd = new GetObjectCommand({
           Bucket: this.config.bucketName,
           Key: key,
         });
-        const res = await this.client.send(cmd);
+        const res = await this.client.send(cmd, {
+          abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS),
+        });
         if (res.Body) {
           const remoteMtime = res.LastModified ? res.LastModified.getTime() : 0;
           const isLocalNewer = (localMtime > 0 && remoteMtime > 0 && localMtime > remoteMtime + 1000) || this.dirtyKeys.has(key);
           if (isLocalNewer) {
+            this.markR2Healthy();
             const diskStr = this.readFromLocalDisk(key);
             if (diskStr) {
               try {
@@ -302,12 +388,18 @@ export class R2StorageService {
               } catch {}
             }
           }
-          const bodyStr = await res.Body.transformToString();
+          const bodyStr = await this.readBodyWithTimeout(res.Body);
+          this.markR2Healthy();
           this.saveToLocalDisk(key, bodyStr);
           this.inMemoryFallback.set(key, bodyStr);
           return JSON.parse(bodyStr) as T;
         }
-      } catch {
+      } catch (err) {
+        const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+        const notFound = e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
+        if (!notFound) {
+          this.markR2Failure(key, err);
+        }
         // Fallback to local persistent disk
       }
     }
@@ -349,19 +441,24 @@ export class R2StorageService {
       }
     } catch {}
 
-    if (this.client) {
+    if (this.client && !this.isR2CircuitOpen()) {
       try {
-        const res = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucketName, Key: key }));
+        const res = await this.client.send(
+          new GetObjectCommand({ Bucket: this.config.bucketName, Key: key }),
+          { abortSignal: AbortSignal.timeout(R2StorageService.R2_REQUEST_TIMEOUT_MS) }
+        );
         if (!res.Body) throw new Error(`R2 returned no body for ${key}`);
         const remoteMtime = res.LastModified ? res.LastModified.getTime() : 0;
         const isLocalNewer = (localMtime > 0 && remoteMtime > 0 && localMtime > remoteMtime + 1000) || this.dirtyKeys.has(key);
         if (isLocalNewer && fs.existsSync(localFilePath)) {
+          this.markR2Healthy();
           const diskStr = fs.readFileSync(localFilePath, 'utf-8');
           const parsed = JSON.parse(diskStr) as T;
           this.inMemoryFallback.set(key, diskStr);
           return parsed;
         }
-        const bodyStr = await res.Body.transformToString();
+        const bodyStr = await this.readBodyWithTimeout(res.Body);
+        this.markR2Healthy();
         const parsed = JSON.parse(bodyStr) as T; // throws on corrupt data
         this.saveToLocalDisk(key, bodyStr);
         this.inMemoryFallback.set(key, bodyStr);
@@ -370,6 +467,7 @@ export class R2StorageService {
         const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
         const notFound = e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
         if (!notFound) {
+          this.markR2Failure(key, err);
           if (fs.existsSync(localFilePath)) {
             const diskStr = fs.readFileSync(localFilePath, 'utf-8');
             const parsed = JSON.parse(diskStr) as T;

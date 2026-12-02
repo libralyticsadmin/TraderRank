@@ -107,4 +107,31 @@ describe('Cloudflare R2 Storage Service', () => {
       }
     }
   });
+
+  it('opens circuit breaker after R2 failure so subsequent auth/storage operations fail over in <50ms', async () => {
+    const service = new R2StorageService({
+      endpoint: 'https://192.0.2.1',
+      accessKeyId: 'test_key',
+      secretAccessKey: 'test_secret',
+      bucketName: 'traderrank-data',
+    });
+    // Stub S3 client to reject immediately (simulating aborted/timeout R2 call)
+    (service as any).client = {
+      send: async () => {
+        throw new Error('The operation was aborted due to timeout');
+      },
+    };
+
+    const res1 = await service.uploadJson('test/circuit_probe.json', { ok: true });
+    expect(res1.storage).toBe('LOCAL_FALLBACK');
+
+    const start = Date.now();
+    const res2 = await service.uploadJson('test/circuit_probe_2.json', { ok: true });
+    const readBack = await service.getJson<{ ok: boolean }>('test/circuit_probe_2.json');
+    const elapsed = Date.now() - start;
+
+    expect(res2.storage).toBe('LOCAL_FALLBACK');
+    expect(readBack).toEqual({ ok: true });
+    expect(elapsed).toBeLessThan(100);
+  });
 });

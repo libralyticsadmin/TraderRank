@@ -141,16 +141,18 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setError(null);
     setLoading(true);
-
-    const res = await login(emailOrUser, password);
-    setLoading(false);
-    if (!res.success) {
-      setError(res.error || t.auth.signInFailed);
-    } else {
-      setSuccessMsg(t.auth.signInSuccess);
-      setTimeout(() => {
-        closeAuthModal();
-      }, 500);
+    try {
+      const res = await login(emailOrUser, password);
+      if (!res.success) {
+        setError(res.error || t.auth.signInFailed);
+      } else {
+        setSuccessMsg(t.auth.signInSuccess);
+        setTimeout(() => {
+          closeAuthModal();
+        }, 500);
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -158,23 +160,25 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    try {
+      const res = await register({
+        username,
+        email,
+        password,
+        primaryBroker,
+        tradingStyle,
+      });
 
-    const res = await register({
-      username,
-      email,
-      password,
-      primaryBroker,
-      tradingStyle,
-    });
-
-    setLoading(false);
-    if (!res.success) {
-      setError(res.error || t.auth.registerFailed);
-    } else {
-      setSuccessMsg(t.auth.registerSuccess);
-      setTimeout(() => {
-        closeAuthModal();
-      }, 600);
+      if (!res.success) {
+        setError(res.error || t.auth.registerFailed);
+      } else {
+        setSuccessMsg(t.auth.registerSuccess);
+        setTimeout(() => {
+          closeAuthModal();
+        }, 600);
+      }
+    } finally {
+      setLoading(false);
     }
   };
 

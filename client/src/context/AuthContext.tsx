@@ -214,9 +214,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({ emailOrUser: trimmed, password: password || undefined }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.user) {
         if (data.token) {
           try {
@@ -233,7 +234,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         return { success: false, error: data.error || 'Invalid username or password' };
       }
-    } catch {
+    } catch (err: unknown) {
+      if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        return { success: false, error: 'Server response timed out. Please try again in a few seconds.' };
+      }
       return { success: false, error: 'Could not connect to authentication server' };
     }
   };
@@ -264,6 +268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
           username: cleanUser,
           email: cleanEmail,
@@ -273,7 +278,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           avatarUrl: randomInitialAvatar,
         }),
       });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       if (res.ok && body.user) {
         if (body.token) {
           try {
@@ -290,7 +295,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         return { success: false, error: body.error || 'Registration failed' };
       }
-    } catch {
+    } catch (err: unknown) {
+      if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        return { success: false, error: 'Server response timed out. Please try again in a few seconds.' };
+      }
       return { success: false, error: 'Could not connect to registration server' };
     }
   };
