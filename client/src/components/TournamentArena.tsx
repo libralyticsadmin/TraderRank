@@ -261,6 +261,15 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
   const currentTourney = tournaments.find(t => t.id === selectedTournamentId) || tournaments[0];
   const activeServerTourn = serverTournaments.find(st => st.id === selectedTournamentId);
 
+  const isUserRegisteredInCurrentTourney = Boolean(
+    isUserEntered ||
+    (activeServerTourn?.standings && activeServerTourn.standings.some((s: any) =>
+      (user?.id && s.userId === user.id) ||
+      (user?.username && s.username?.toLowerCase() === user.username.toLowerCase()) ||
+      connectedAccounts.some((a: any) => a.id === s.userId || a.userId === s.userId || (a.accountNumber && s.username?.includes(a.accountNumber)))
+    ))
+  );
+
   const participants: TournamentParticipant[] = (activeServerTourn?.standings || []).map((s: any) => ({
     rank: s.rank,
     userId: s.userId,
@@ -389,15 +398,6 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
         {(() => {
           const targetUsers = currentTourney.minParticipantsToStart || 50;
           const isTournamentLive = currentTourney.entrantsCount >= targetUsers;
-
-          const isUserRegisteredInCurrentTourney = Boolean(
-            isUserEntered ||
-            (activeServerTourn?.standings && activeServerTourn.standings.some((s: any) =>
-              (user?.id && s.userId === user.id) ||
-              (user?.username && s.username?.toLowerCase() === user.username.toLowerCase()) ||
-              connectedAccounts.some((a: any) => a.id === s.userId || a.userId === s.userId || (a.accountNumber && s.username?.includes(a.accountNumber)))
-            ))
-          );
 
           return (
             <>
@@ -547,6 +547,46 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
           </div>
         )}
 
+        {!joinSuccessMsg && isUserRegisteredInCurrentTourney && !connectedAccounts.length && onOpenConnectWizard && (
+          <div
+            style={{
+              padding: '12px 16px',
+              borderRadius: '10px',
+              background: 'rgba(0, 218, 198, 0.08)',
+              border: '1px solid rgba(0, 218, 198, 0.35)',
+              color: 'var(--accent-cyan)',
+              fontSize: '13px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
+              marginBottom: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <CheckCircle2 size={16} />
+              <span>You&apos;re entered in {currentTourney.title}! Connect your MT4/MT5 trading account to start tracking live verified pips.</span>
+            </div>
+            <button
+              onClick={onOpenConnectWizard}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '6px',
+                background: 'var(--accent-cyan)',
+                color: '#000000',
+                border: 'none',
+                fontWeight: 700,
+                fontSize: '12px',
+                cursor: 'pointer',
+              }}
+            >
+              {t.nav.connectAccount}
+            </button>
+          </div>
+        )}
+
         {/* Standings Leaderboard / Registered Contenders */}
         {(() => {
           const targetUsers = currentTourney.minParticipantsToStart || 50;
@@ -593,7 +633,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
                       {isTournamentLive ? 'Waiting for Verified Contenders' : `Registration Open • 0 / ${targetUsers} Registered`}
                     </h4>
                     <p style={{ margin: '0 auto 18px', maxWidth: '440px', fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      Tournament opens officially once 50 traders register their verified broker account. Join now to secure your entry in this institutional battle!
+                      Tournament opens officially once 50 traders register. Join now with your TradeRank account to secure your entry, then connect your trading account to track live pips!
                     </p>
                     {!isUserEntered && (
                       <button
@@ -602,7 +642,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({ onOpenConnectW
                         disabled={isJoining}
                         style={{ padding: '10px 22px', fontSize: '13px', fontWeight: 800, margin: '0 auto' }}
                       >
-                        <Zap size={15} /> Register With Connected Broker
+                        <Zap size={15} /> {isAuthenticated ? 'Join Tournament' : 'Register & Join Tournament'}
                       </button>
                     )}
                   </div>

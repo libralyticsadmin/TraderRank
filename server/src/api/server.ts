@@ -1598,12 +1598,8 @@ export function createServer() {
     }
 
     const userAccounts = connector.getAccounts(effectiveUserId);
-    if (process.env.NODE_ENV === 'production' && userAccounts.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Connect a verified MT4/MT5 or Exness trading account before joining a tournament',
-      });
-    }
+    // Registered TradeRank accounts can enter the tournament arena first and connect their
+    // read-only MT4/MT5 trading account afterward to begin tracking live pips.
 
     const ALLOWED_BROKERS = new Set<string>(['XM', 'XMTrading', 'Exness', 'Axiory', 'Vantage', 'IC_MARKETS', 'Vanguard', 'OTHER']);
     const requestedBroker = typeof broker === 'string' ? broker.trim() : '';

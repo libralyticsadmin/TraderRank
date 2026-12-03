@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from '../src/api/server.js';
 import { TournamentService } from '../src/services/tournamentService.js';
+import { authService } from '../src/services/authService.js';
 import type { Server } from 'http';
 
 describe('Tiering System & Tournament Registration Readiness Suite', () => {
@@ -120,6 +121,39 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
       const data = await res.json();
       expect(data.success).toBe(false);
       expect(data.error).toContain('userId and username are required');
+    });
+
+    it('in production mode, allows an authenticated TradeRank user with no connected broker account to join a tournament, while rejecting unauthenticated requests', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        // Unauthenticated join must be rejected with 401
+        const unauthRes = await fetch(`${baseUrl}/api/tournaments/tourn_weekly_fx_blitz_01/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: 'u_unauth_01', username: 'UnauthTrader', broker: 'XM' }),
+        });
+        expect(unauthRes.status).toBe(401);
+
+        // Authenticated TradeRank account without a connected MT4/MT5 account must be allowed to enter
+        const token = authService.createSessionToken('u_registered_no_broker', 'FreshArenaTrader');
+        const authRes = await fetch(`${baseUrl}/api/tournaments/tourn_weekly_fx_blitz_01/join`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ broker: 'XM', avatarSymbol: 'zap' }),
+        });
+        expect(authRes.status).toBe(200);
+        const data = await authRes.json();
+        expect(data.success).toBe(true);
+        expect(data.standing.userId).toBe('u_registered_no_broker');
+        expect(data.standing.username).toBe('FreshArenaTrader');
+        expect(data.standing.netPips).toBe(0);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
     });
 
     it('registers a trader into the Gold Rush Invitational and Daily Blitz', async () => {
