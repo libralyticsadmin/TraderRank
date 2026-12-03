@@ -223,7 +223,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
     else if (broker === 'Vantage') setServerName('VantageFX-Live 2');
     else if (broker === 'Vanguard') setServerName('Vanguard-MT5');
     else if (broker === 'OTHER') setServerName('');
-    setStep(2);
+    setStep(3);
   };
 
   const handleRunPreflightCheck = async () => {
@@ -498,22 +498,18 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
           </button>
         </div>
 
-        {/* Stepper */}
+        {/* Stepper (3 streamlined steps: Broker -> Credentials -> Connect) */}
         <div className="stepper-header" style={{ marginBottom: '16px' }}>
           <div className="stepper-step">
             <div className={`step-bubble ${step === 1 ? 'active' : step > 1 ? 'completed' : ''}`}>1</div>
             <span className="step-label">{t.connector.stepBroker}</span>
           </div>
           <div className="stepper-step">
-            <div className={`step-bubble ${step === 2 ? 'active' : step > 2 ? 'completed' : ''}`}>2</div>
-            <span className="step-label">{t.connector.routeTitle.replace('{broker}', selectedBroker || 'Broker')}</span>
-          </div>
-          <div className="stepper-step">
-            <div className={`step-bubble ${step === 3 ? 'active' : step > 3 ? 'completed' : ''}`}>3</div>
+            <div className={`step-bubble ${step === 3 || step === 2 ? 'active' : step > 3 ? 'completed' : ''}`}>2</div>
             <span className="step-label">{t.connector.stepCredentials}</span>
           </div>
           <div className="stepper-step">
-            <div className={`step-bubble ${step === 4 ? 'active' : ''}`}>4</div>
+            <div className={`step-bubble ${step === 4 ? 'active' : ''}`}>3</div>
             <span className="step-label">{t.connector.stepVerification}</span>
           </div>
         </div>
@@ -761,7 +757,15 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
             })()}
 
             {selectedPath === 'mt_gateway' ? (
-              <div>
+              <form
+                id="mt-gateway-connect-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (!serverName.trim() || !/^\d{4,12}$/.test(login.trim()) || !investorPassword.trim()) return;
+                  setStep(4);
+                  handleRunPreflightCheck();
+                }}
+              >
                 <div className="form-group" style={{ display: 'flex', gap: '12px', marginBottom: '10px' }}>
                   <div style={{ flex: 1 }}>
                     <label className="form-label">{t.connector.platform}</label>
@@ -1135,7 +1139,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                     </span>
                   </div>
                 </div>
-              </div>
+              </form>
             ) : (
               <div>
                 <div className="form-group" style={{ marginBottom: '10px' }}>
@@ -1198,19 +1202,37 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
               </div>
             )}
 
+            {selectedPath === 'mt_gateway' && login.trim().length > 0 && !/^\d{4,12}$/.test(login.trim()) && (
+              <div style={{ fontSize: '11.5px', color: '#fbbf24', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <AlertCircle size={14} color="#f59e0b" />
+                <span>Account login must be your numeric MT4/MT5 account number (4–12 digits).</span>
+              </div>
+            )}
+
             <div className="modal-sticky-footer">
-              <button className="btn-secondary" onClick={() => setStep(2)}>
+              <button type="button" className="btn-secondary" onClick={() => setStep(1)}>
                 <ArrowLeft size={16} /> {t.connector.backStep}
               </button>
-              <button
-                className="btn-primary"
-                onClick={() => {
-                  setStep(4);
-                  handleRunPreflightCheck();
-                }}
-              >
-                {t.connector.runPreflight} <ArrowRight size={16} />
-              </button>
+              {(() => {
+                const isReady = selectedPath === 'mt_gateway'
+                  ? Boolean(serverName.trim() && /^\d{4,12}$/.test(login.trim()) && investorPassword.trim())
+                  : Boolean(accountId.trim() && apiKey.trim() && apiSecret.trim());
+                return (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!isReady}
+                    style={!isReady ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                    onClick={() => {
+                      if (!isReady) return;
+                      setStep(4);
+                      handleRunPreflightCheck();
+                    }}
+                  >
+                    {t.connector.runPreflight} <ArrowRight size={16} />
+                  </button>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1231,21 +1253,48 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
               marginBottom: '20px',
             }}>
               {isOnboardingActive ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '24px 0', gap: '12px', textAlign: 'center' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px 0', gap: '12px', textAlign: 'center' }}>
                   <Loader2 size={36} color="#0abab5" className="animate-spin" style={{ animation: 'spin 1s linear infinite' }} />
-                  <p style={{ fontSize: '14px', color: '#81d8d0', fontWeight: 600 }}>
+                  <p style={{ fontSize: '14px', color: '#81d8d0', fontWeight: 600, margin: 0 }}>
                     {onboarding?.status === 'PROVISIONING'
                       ? `${t.connector.registeringBridge} (${onboardingSeconds}s)...`
                       : `${t.connector.authenticatingWith} ${onboarding?.serverName || serverName} (${onboardingSeconds}s)...`}
                   </p>
+                  {/* Visual 2-stage progress bar */}
+                  <div style={{ width: '100%', maxWidth: '360px' }}>
+                    <div style={{ height: '6px', borderRadius: '999px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden', marginBottom: '6px' }}>
+                      <div
+                        style={{
+                          height: '100%',
+                          width: onboarding?.status === 'PROVISIONING'
+                            ? `${Math.min(45, 15 + onboardingSeconds * 0.6)}%`
+                            : `${Math.min(92, 52 + onboardingSeconds * 0.35)}%`,
+                          background: 'linear-gradient(90deg, #00F0FF, #0abab5)',
+                          transition: 'width 0.8s ease',
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                      <span style={{ color: onboarding?.status === 'CONNECTING' ? 'var(--accent-green)' : '#00f0ff', fontWeight: 600 }}>
+                        {onboarding?.status === 'CONNECTING' ? '✓' : '●'} 1. Broker Bridge
+                      </span>
+                      <span style={{ color: onboarding?.status === 'CONNECTING' ? '#00f0ff' : 'var(--text-muted)', fontWeight: onboarding?.status === 'CONNECTING' ? 600 : 400 }}>
+                        {onboarding?.status === 'CONNECTING' ? '●' : '○'} 2. Authenticate & Sync
+                      </span>
+                    </div>
+                  </div>
                   <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '10px 16px', fontSize: '12px', color: 'var(--text-muted)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', textAlign: 'left', width: '100%', maxWidth: '360px' }}>
                     <div>{t.connector.accountLabel} <strong style={{ color: '#fff' }}>{login || onboarding?.login}</strong></div>
                     <div>{t.connector.brokerLabel} <strong style={{ color: '#fff' }}>{selectedBroker}</strong></div>
                     <div style={{ gridColumn: 'span 2' }}>{t.accounts.serverLabel} <strong style={{ color: '#00f0ff' }}>{serverName || onboarding?.serverName}</strong></div>
                   </div>
-                  {onboardingSeconds > 40 && (
+                  {onboardingSeconds > 120 ? (
                     <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '8px', padding: '8px 12px', fontSize: '11px', color: '#fbbf24', maxWidth: '420px', textAlign: 'left' }}>
                       ⏳ <strong>{t.connector.takingLonger}</strong> {t.connector.takingLongerDesc}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '11.5px', color: '#94a3b8', maxWidth: '420px', lineHeight: 1.45 }}>
+                      First-time MT4/MT5 cloud bridge setup typically takes 1–2 minutes. You can safely click <strong>{t.connector.continueInBackground}</strong> anytime.
                     </div>
                   )}
                   <span style={{ fontSize: '11px', color: 'var(--text-muted)', maxWidth: '440px', lineHeight: 1.4 }}>
@@ -1403,6 +1452,18 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
               ) : isOnboardingActive ? (
                 <button className="btn-secondary" onClick={onClose}>
                   {t.connector.continueInBackground}
+                </button>
+              ) : (!isValidating && errorMessage && !errorMessage.toLowerCase().includes('cooldown') && !errorMessage.toLowerCase().includes('too many') && !errorMessage.toLowerCase().includes('rate')) ? (
+                <button
+                  className="btn-primary"
+                  onClick={() => {
+                    stopPolling();
+                    setOnboarding(null);
+                    setErrorMessage(null);
+                    handleRunPreflightCheck();
+                  }}
+                >
+                  <Zap size={16} /> {language === 'ja' ? '再試行' : language === 'zh' ? '重新连接' : 'Retry Connection'}
                 </button>
               ) : (validationResult?.success && validationResult.accountDetails && typeof validationResult.accountDetails.balance === 'number' && !validationResult.pendingBrokerVerification) && (
                 <button
