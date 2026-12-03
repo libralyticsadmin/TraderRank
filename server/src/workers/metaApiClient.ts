@@ -457,7 +457,7 @@ export class MetaApiClient {
         headers: {
           'auth-token': this.token,
         },
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(20000),
       });
       return res.ok;
     } catch {
@@ -476,7 +476,7 @@ export class MetaApiClient {
         headers: {
           'auth-token': this.token,
         },
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(20000),
       });
       return res.ok;
     } catch {

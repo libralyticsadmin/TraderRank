@@ -46,6 +46,10 @@ export interface OnboardingJob {
   metaApiAccountId?: string;
   /** True when this job created the MetaApi account (so it may undeploy it on failure). */
   createdMetaApiAccount?: boolean;
+  /** Timestamp (ms) when the job entered CONNECTING, used to trigger a one-time redeploy nudge if MetaApi stalls. */
+  connectingSince?: number;
+  /** True once a one-time redeploy/deploy recovery nudge has been issued during CONNECTING. */
+  redeployAttempted?: boolean;
   accountId?: string;
   vaultSecretRef?: string;
   attempts: number;
@@ -57,7 +61,7 @@ export interface OnboardingJob {
 }
 
 /** Public, credential-free view returned to the client. */
-export type OnboardingJobView = Omit<OnboardingJob, 'vaultSecretRef' | 'metaApiAccountId' | 'createdMetaApiAccount' | 'nextCheckAt'> & {
+export type OnboardingJobView = Omit<OnboardingJob, 'vaultSecretRef' | 'metaApiAccountId' | 'createdMetaApiAccount' | 'connectingSince' | 'redeployAttempted' | 'nextCheckAt'> & {
   account?: TradingAccount;
 };
 
@@ -99,6 +103,11 @@ export class OnboardingService {
   private get timeoutMs(): number {
     const v = Number(process.env.ONBOARDING_TIMEOUT_MS);
     return Number.isFinite(v) && v > 0 ? v : 10 * 60 * 1000;
+  }
+
+  private get redeployAfterMs(): number {
+    const v = Number(process.env.ONBOARDING_REDEPLOY_AFTER_MS);
+    return Number.isFinite(v) && v > 0 ? v : 2 * 60 * 1000;
   }
 
   /** Test hook. */
@@ -325,7 +334,15 @@ export class OnboardingService {
   }
 
   public toView(job: OnboardingJob): OnboardingJobView {
-    const { vaultSecretRef: _v, metaApiAccountId: _m, createdMetaApiAccount: _c, nextCheckAt: _n, ...rest } = job;
+    const {
+      vaultSecretRef: _v,
+      metaApiAccountId: _m,
+      createdMetaApiAccount: _c,
+      connectingSince: _cs,
+      redeployAttempted: _ra,
+      nextCheckAt: _n,
+      ...rest
+    } = job;
     const account = job.accountId ? AccountConnectorService.getInstance().getAccount(job.accountId) || undefined : undefined;
     const safeAccount = account ? ({ ...account, vaultSecretRef: '***', metaApiAccountId: account.metaApiAccountId ? '***' : undefined } as TradingAccount) : undefined;
     return { ...rest, account: safeAccount };
@@ -411,6 +428,8 @@ export class OnboardingService {
     job.status = 'CONNECTING';
     job.error = undefined;
     job.attempts = 0; // Reset attempts so broker connection check has a clean counter
+    job.connectingSince = Date.now();
+    job.redeployAttempted = false;
     job.deadlineAt = Date.now() + this.timeoutMs; // Reset full deadline window for broker connection verification
     job.nextCheckAt = Date.now() + 2000;
   }
@@ -453,6 +472,30 @@ export class OnboardingService {
     if (state.state === 'FAILED') {
       await this.fail(job, 'BROKER_UNREACHABLE', 'MetaApi account deployment failed');
       return;
+    }
+
+    // Recovery nudge for MetaApi cloud-g2 accounts that stall in DEPLOYED/DISCONNECTED
+    // (or slip back to UNDEPLOYED) without a broker disconnectedReason.
+    if (
+      !job.redeployAttempted &&
+      !state.disconnectedReason &&
+      state.connectionStatus === 'DISCONNECTED' &&
+      (state.state === 'DEPLOYED' || state.state === 'UNDEPLOYED')
+    ) {
+      const connectingSince = job.connectingSince ?? Date.parse(job.createdAt);
+      const elapsedMs = Number.isFinite(connectingSince) ? Date.now() - connectingSince : 0;
+      if (state.state === 'UNDEPLOYED' || elapsedMs >= this.redeployAfterMs) {
+        job.redeployAttempted = true;
+        if (state.state === 'UNDEPLOYED') {
+          console.warn(`[Onboarding] ${job.id} (${job.login}@${job.serverName}) found UNDEPLOYED during CONNECTING — issuing one-time deploy recovery`);
+          await this.metaApi.deployAccount(id).catch(() => false);
+        } else {
+          console.warn(`[Onboarding] ${job.id} (${job.login}@${job.serverName}) stalled in DEPLOYED/DISCONNECTED for ${Math.round(elapsedMs / 1000)}s — issuing one-time redeploy recovery`);
+          await this.metaApi.redeployAccount(id).catch(() => false);
+        }
+        this.reschedule(job);
+        return;
+      }
     }
 
     if (state.connectionStatus !== 'CONNECTED') {

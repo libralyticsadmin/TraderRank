@@ -238,4 +238,45 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
       expect(owned[0].broker).toBe(u.broker);
     }
   }, 15000);
+
+  it('issues a one-time redeploy recovery when a DEPLOYED account stalls in DISCONNECTED past threshold', async () => {
+    vi.stubEnv('ONBOARDING_REDEPLOY_AFTER_MS', '20');
+    let redeployCount = 0;
+    const calls = stubFetch((url, init) => {
+      if (url.endsWith('/users/current/accounts') && init?.method === 'POST') {
+        return { status: 201, body: { id: 'meta_stall_1', state: 'DEPLOYED', region: 'london' } };
+      }
+      if (url.endsWith('/users/current/accounts')) return { status: 200, body: [] };
+      if (url.endsWith('/meta_stall_1/redeploy') && init?.method === 'POST') {
+        redeployCount++;
+        return { status: 204, body: {} };
+      }
+      if (url.endsWith('/accounts/meta_stall_1')) {
+        return {
+          status: 200,
+          body: {
+            state: 'DEPLOYED',
+            connectionStatus: redeployCount >= 1 ? 'CONNECTED' : 'DISCONNECTED',
+            region: 'london',
+          },
+        };
+      }
+      if (url.endsWith('/meta_stall_1/account-information')) return { status: 200, body: liveInfo };
+      return undefined;
+    });
+
+    const job = await service.startJob('u_onb_stall', 'StallTrader', 'XM', creds('55501099'));
+    // First step: PROVISIONING -> CONNECTING
+    await drive(service, job, 1);
+    expect(job.status).toBe('CONNECTING');
+    // Wait past ONBOARDING_REDEPLOY_AFTER_MS so checkConnection triggers one-time redeploy
+    await new Promise(r => setTimeout(r, 30));
+    await drive(service, job, 10);
+
+    expect(job.status).toBe('CONNECTED');
+    expect(redeployCount).toBe(1);
+    expect(calls.filter(c => c.url.endsWith('/meta_stall_1/redeploy') && c.method === 'POST')).toHaveLength(1);
+    const account = AccountConnectorService.getInstance().getAccount(job.accountId!);
+    expect(account?.balance).toBe(812.34);
+  });
 });
