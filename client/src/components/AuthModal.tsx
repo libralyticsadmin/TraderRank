@@ -380,6 +380,19 @@ export const AuthModal: React.FC = () => {
                   autoFocus
                 />
               </div>
+              <div
+                style={{
+                  marginTop: '5px',
+                  fontSize: '11px',
+                  color: /^\d{6,12}$/.test(emailOrUser.trim()) ? '#fbbf24' : '#64748b',
+                }}
+              >
+                {language === 'ja'
+                  ? 'TradeRankのメールアドレスまたはユーザー名を入力してください（MT4/MT5の口座番号ではありません）。'
+                  : language === 'zh'
+                  ? '请输入 TradeRank 邮箱或用户名（不是 MT4/MT5 交易账号）。'
+                  : 'Use your TradeRank email or username — not your MT4/MT5 account number.'}
+              </div>
             </div>
 
             <div>

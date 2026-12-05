@@ -607,16 +607,23 @@ export class AccountConnectorService {
     try {
       const provisionedList = await this.metaApiClient.listProvisionedAccountsStrict(true);
 
-      // Read account information only for CONNECTED accounts (disconnected ones time out),
-      // with bounded concurrency instead of one-by-one.
+      // Read account information only for awake CONNECTED accounts (skip hibernated/disconnected),
+      // paced sequentially to avoid MetaApi per-second CPU credit HTTP 429 bursts.
+      const syncPaceMs = process.env.VITEST || process.env.NODE_ENV === 'test' ? 0 : 300;
       const infoById = new Map<string, Awaited<ReturnType<MetaApiClient['getAccountInformation']>>>();
-      const infoQueue = provisionedList.filter(p => p.id && p.connectionStatus === 'CONNECTED');
-      await Promise.all(Array.from({ length: Math.min(5, infoQueue.length) }, async () => {
-        while (infoQueue.length) {
-          const p = infoQueue.shift()!;
-          infoById.set(p.id, await this.metaApiClient.getAccountInformation(p.id).catch(() => null));
+      const infoQueue = provisionedList.filter(p => {
+        if (!p.id || p.connectionStatus !== 'CONNECTED') return false;
+        const rec = metaApiPayPerUseService.getRecord('', p.id);
+        if (rec?.hibernated && (p.state === 'UNDEPLOYED' || p.state === 'UNDEPLOYING')) return false;
+        return true;
+      });
+      for (let i = 0; i < infoQueue.length; i++) {
+        const p = infoQueue[i];
+        infoById.set(p.id, await this.metaApiClient.getAccountInformation(p.id).catch(() => null));
+        if (syncPaceMs > 0 && i < infoQueue.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, syncPaceMs));
         }
-      }));
+      }
 
       for (const p of provisionedList) {
         if (!p.id || p.state === 'FAILED') continue;
@@ -761,6 +768,9 @@ export class AccountConnectorService {
         // or straight from R2 cache when in Eco-Sleep (0 MetaApi calls).
         let rawDeals: MetaApiDeal[] = [];
         if (!isHibernated) {
+          if (syncPaceMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, syncPaceMs));
+          }
           const cachedRaw = this.rawDealsCache.get(accountId);
           const lastCursor = this.lastDealCursorTime.get(accountId);
           if (cachedRaw && cachedRaw.length > 0 && lastCursor) {

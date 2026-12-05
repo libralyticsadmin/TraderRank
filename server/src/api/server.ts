@@ -810,7 +810,7 @@ export function createServer() {
 
   // Auth: Update Profile (Strict Authorization Guard)
   app.put('/api/auth/profile', async (req: Request, res: Response) => {
-    await profilesReadyPromise;
+    await Promise.all([profilesReadyPromise, authService.ensureLoaded()]);
     const profile = req.body || {};
     if (!profile.id) {
       return res.status(400).json({ success: false, error: 'Profile ID required' });
@@ -824,10 +824,23 @@ export function createServer() {
     if (authSession.userId !== profile.id) {
       return res.status(403).json({ success: false, error: 'Unauthorized: You can only update your own profile' });
     }
+    // Prevent deleted users with stale JWTs from resurrecting purged profiles
+    if (authService.isLoadedSuccessfully() && !authService.getCredential(authSession.userId) && !userProfiles.has(authSession.userId)) {
+      return res.status(401).json({ success: false, error: 'Account no longer exists' });
+    }
 
     const existing = userProfiles.get(profile.id) || {};
     const safeUpdates: Record<string, any> = {};
     if (typeof profile.username === 'string' && profile.username.trim()) safeUpdates.username = profile.username.trim();
+    if (safeUpdates.username && safeUpdates.username !== existing.username) {
+      const renameRes = await authService.updateUsername(profile.id, safeUpdates.username);
+      if (!renameRes.success) {
+        return res.status(renameRes.conflict ? 409 : 400).json({
+          success: false,
+          error: renameRes.error || 'Could not update username',
+        });
+      }
+    }
     if (typeof profile.primaryBroker === 'string') safeUpdates.primaryBroker = profile.primaryBroker;
     if (typeof profile.tradingStyle === 'string') safeUpdates.tradingStyle = profile.tradingStyle;
     if (typeof profile.avatarSymbol === 'string') safeUpdates.avatarSymbol = profile.avatarSymbol;
@@ -930,18 +943,22 @@ export function createServer() {
         await onboardingService.dismissJob(job.id, targetUserId).catch(() => {});
       }
 
-      // 3. Delete user profile and persist
+      // 3. Delete user credentials first so stale tokens cannot resurrect the profile while purging
+      const existingCred = authService.getCredential(targetUserId);
+      const targetEmail = existingCred?.email?.toLowerCase();
+      await authService.deleteUser(targetUserId);
+
+      // 4. Delete user profile (all key variants) and await R2 persistence
       const cleanNoU = targetUserId.toLowerCase().replace(/^u_/, '');
       userProfiles.delete(targetUserId);
       userProfiles.delete(targetUserId.toLowerCase());
       userProfiles.delete(cleanNoU);
       userProfiles.delete(`u_${cleanNoU}`);
-      const existingCred = authService.getCredential(targetUserId);
-      const targetEmail = existingCred?.email?.toLowerCase();
       for (const [k, p] of Array.from(userProfiles.entries())) {
         const kNorm = k.toLowerCase().replace(/^u_/, '');
         if (
           kNorm === cleanNoU ||
+          p?.id?.toLowerCase().replace(/^u_/, '') === cleanNoU ||
           p?.username?.toLowerCase() === cleanNoU ||
           (authSession.username && p?.username?.toLowerCase() === authSession.username.toLowerCase()) ||
           (targetEmail && p?.email?.toLowerCase() === targetEmail)
@@ -950,9 +967,6 @@ export function createServer() {
         }
       }
       await persistUserProfilesToR2();
-
-      // 4. Delete user credentials from auth storage
-      await authService.deleteUser(targetUserId);
 
       // 5. Invalidate leaderboards, tournaments and caches
       leaderboard.removeTrader(targetUserId);

@@ -323,4 +323,96 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
       expect(r.status).toBe(200);
     }
   });
+
+  it('should sync username renames from PUT /api/auth/profile into AuthService and reject duplicate renames with 409', async () => {
+    const suffix = Date.now();
+    const u1 = { username: `RenameMe_${suffix}`, email: `rename1_${suffix}@example.com`, password: 'Password123!' };
+    const u2 = { username: `TakenName_${suffix}`, email: `rename2_${suffix}@example.com`, password: 'Password123!' };
+
+    const reg1 = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(u1),
+    });
+    expect(reg1.status).toBe(201);
+    const body1 = await reg1.json();
+
+    const reg2 = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(u2),
+    });
+    expect(reg2.status).toBe(201);
+
+    // Duplicate rename must return 409 Conflict
+    const conflictRes = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${body1.token}`,
+      },
+      body: JSON.stringify({ id: body1.user.id, username: u2.username }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // Valid rename updates credentials so login works with new username and rejects old username
+    const newUsername = `RenamedOk_${suffix}`;
+    const okRes = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${body1.token}`,
+      },
+      body: JSON.stringify({ id: body1.user.id, username: newUsername }),
+    });
+    expect(okRes.status).toBe(200);
+
+    const oldLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: u1.username, password: u1.password }),
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emailOrUser: newUsername, password: u1.password }),
+    });
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('should permanently purge profile on DELETE /api/auth/account and reject stale-token profile resurrection', async () => {
+    const suffix = Date.now();
+    const u = { username: `PurgeMe_${suffix}`, email: `purge_${suffix}@example.com`, password: 'Password123!' };
+
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(u),
+    });
+    expect(reg.status).toBe(201);
+    const body = await reg.json();
+
+    const del = await fetch(`${baseUrl}/api/auth/account`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${body.token}` },
+    });
+    expect(del.status).toBe(200);
+
+    // Stale JWT must not resurrect the deleted profile
+    const stalePut = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${body.token}`,
+      },
+      body: JSON.stringify({ id: body.user.id, bio: 'trying to resurrect' }),
+    });
+    expect(stalePut.status).toBe(401);
+
+    // Profile lookup must return 404
+    const getProf = await fetch(`${baseUrl}/api/auth/profile?userId=${encodeURIComponent(body.user.id)}`);
+    expect(getProf.status).toBe(404);
+  });
 });

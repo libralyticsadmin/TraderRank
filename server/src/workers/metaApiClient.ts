@@ -114,6 +114,12 @@ export class MetaApiClient {
     return `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
   }
 
+  private maskId(id: string): string {
+    const clean = String(id || '').trim();
+    if (clean.length <= 8) return clean ? '***' : '';
+    return `${clean.slice(0, 4)}…${clean.slice(-3)}`;
+  }
+
   public hasToken(): boolean {
     return Boolean(this.token && this.token.length > 10 && !this.token.startsWith('mock_'));
   }
@@ -296,7 +302,7 @@ export class MetaApiClient {
             investorPassword
           );
           if (!updated.ok) {
-            console.warn(`[MetaApiClient] Credential update warning for ${found.id}: ${updated.error}`);
+            console.warn(`[MetaApiClient] Credential update warning for ${this.maskId(found.id)}: ${updated.error}`);
             throw new Error(`MetaApi credential update failed (${updated.status || 0}): ${updated.error || 'rejected'}`);
           }
         }
@@ -310,7 +316,7 @@ export class MetaApiClient {
             investorPassword
           );
           if (!updated.ok) {
-            console.warn(`[MetaApiClient] Credential update failed on ${found.id}: ${updated.error}`);
+            console.warn(`[MetaApiClient] Credential update failed on ${this.maskId(found.id)}: ${updated.error}`);
             if (updated.status === 404) {
               this.invalidateAccountListCache();
               // Account was deleted remotely on MetaApi, proceed to re-provision
@@ -810,7 +816,7 @@ export class MetaApiClient {
       const failures = (prev?.failures ?? 0) + 1;
       const delayMs = Math.min(120_000, 15_000 * Math.pow(2, failures - 1));
       this.positionsBackoff.set(metaApiAccountId, { failures, retryAfter: Date.now() + delayMs });
-      console.warn(`[MetaApiClient] getPositions ${reason} for ${metaApiAccountId} (backoff ${Math.round(delayMs / 1000)}s)`);
+      console.warn(`[MetaApiClient] getPositions ${reason} for ${this.maskId(metaApiAccountId)} (backoff ${Math.round(delayMs / 1000)}s)`);
     };
 
     const promise = (async (): Promise<MetaApiPosition[]> => {

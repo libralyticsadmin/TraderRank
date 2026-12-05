@@ -337,6 +337,58 @@ export class AuthService {
     }
   }
 
+  public async updateUsername(
+    userId: string,
+    newUsername: string
+  ): Promise<{ success: boolean; conflict?: boolean; error?: string }> {
+    await this.ensureLoaded();
+    const cleanNew = String(newUsername || '').trim();
+    if (!cleanNew || cleanNew.length < 2) {
+      return { success: false, error: 'Username must be at least 2 characters long' };
+    }
+    const cred =
+      this.credentials.get(userId) ||
+      this.credentials.get(userId.toLowerCase());
+    if (!cred) {
+      return { success: true }; // No credential record (e.g., synthetic/legacy test user)
+    }
+
+    const oldLower = cred.username.toLowerCase();
+    const newLower = cleanNew.toLowerCase();
+    if (oldLower === newLower && cred.username === cleanNew) {
+      return { success: true };
+    }
+
+    const existingOwner = this.credentials.get(newLower);
+    if (existingOwner && existingOwner.userId.toLowerCase() !== cred.userId.toLowerCase()) {
+      return { success: false, conflict: true, error: 'Username is already taken' };
+    }
+
+    const prevUsername = cred.username;
+    const prevUpdatedAt = cred.updatedAt;
+    if (oldLower !== newLower && oldLower !== cred.userId.toLowerCase() && oldLower !== cred.email.toLowerCase()) {
+      this.credentials.delete(oldLower);
+    }
+    cred.username = cleanNew;
+    cred.updatedAt = new Date().toISOString();
+    this.saveCredential(cred);
+
+    try {
+      await this.persistCredentials();
+      return { success: true };
+    } catch (err) {
+      // Rollback in-memory state on persistence failure
+      if (newLower !== oldLower && newLower !== cred.userId.toLowerCase() && newLower !== cred.email.toLowerCase()) {
+        this.credentials.delete(newLower);
+      }
+      cred.username = prevUsername;
+      cred.updatedAt = prevUpdatedAt;
+      this.saveCredential(cred);
+      console.error('[AuthService] Username update durability failure:', err);
+      return { success: false, error: 'Could not persist username change to durable storage.' };
+    }
+  }
+
   public async createPasswordResetCode(
     emailOrUser: string
   ): Promise<{ found: boolean; userId?: string; email?: string; username?: string; code?: string }> {
