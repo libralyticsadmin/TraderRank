@@ -981,6 +981,97 @@ export function createServer() {
     }
   });
 
+  // Admin: Delete Single User by userId, username, or email (Protected by x-admin-key / Bearer ADMIN_API_KEY)
+  app.delete('/api/admin/users/:identifier', requireAdminAuth, async (req: Request, res: Response) => {
+    await Promise.all([profilesReadyPromise, authService.ensureLoaded()]);
+    const rawIdentifier = decodeURIComponent(String(req.params.identifier || '')).trim();
+    if (!rawIdentifier) {
+      return res.status(400).json({ success: false, error: 'User identifier (userId, username, or email) is required' });
+    }
+
+    const needle = rawIdentifier.toLowerCase();
+    const needleNoU = needle.replace(/^u_/, '');
+
+    // Locate credential and/or profile match
+    const cred = authService.getCredential(needle) || authService.getCredential(`u_${needleNoU}`);
+    let matchedProfileKey: string | null = null;
+    let matchedProfile: any = null;
+    for (const [k, p] of userProfiles.entries()) {
+      const kNorm = k.toLowerCase().replace(/^u_/, '');
+      if (
+        k.toLowerCase() === needle ||
+        kNorm === needleNoU ||
+        p?.id?.toLowerCase() === needle ||
+        p?.id?.toLowerCase().replace(/^u_/, '') === needleNoU ||
+        p?.username?.toLowerCase() === needle ||
+        p?.email?.toLowerCase() === needle
+      ) {
+        matchedProfileKey = k;
+        matchedProfile = p;
+        break;
+      }
+    }
+
+    if (!cred && !matchedProfile) {
+      return res.status(404).json({ success: false, error: `User "${rawIdentifier}" not found` });
+    }
+
+    const targetUserId = cred?.userId || matchedProfile?.id || matchedProfileKey || rawIdentifier;
+    const targetUsername = cred?.username || matchedProfile?.username || '';
+    const targetEmail = (cred?.email || matchedProfile?.email || '').toLowerCase();
+
+    if (isProtectedBenchmarkUser(targetUserId)) {
+      return res.status(403).json({ success: false, error: 'Benchmark and system showcase accounts cannot be deleted.' });
+    }
+
+    console.log(`[ADMIN_DELETE_USER] Purging user "${targetUsername || targetUserId}" (${targetUserId})`);
+    try {
+      await connector.purgeUser(targetUserId);
+      const userJobs = onboardingService.listJobsForUser(targetUserId);
+      for (const job of userJobs) {
+        await onboardingService.dismissJob(job.id, targetUserId).catch(() => {});
+      }
+
+      await authService.deleteUser(targetUserId);
+      if (targetEmail) await authService.deleteUser(targetEmail).catch(() => false);
+      if (targetUsername) await authService.deleteUser(targetUsername).catch(() => false);
+
+      const cleanNoU = targetUserId.toLowerCase().replace(/^u_/, '');
+      userProfiles.delete(targetUserId);
+      userProfiles.delete(targetUserId.toLowerCase());
+      userProfiles.delete(cleanNoU);
+      userProfiles.delete(`u_${cleanNoU}`);
+      for (const [k, p] of Array.from(userProfiles.entries())) {
+        const kNorm = k.toLowerCase().replace(/^u_/, '');
+        if (
+          kNorm === cleanNoU ||
+          p?.id?.toLowerCase().replace(/^u_/, '') === cleanNoU ||
+          p?.username?.toLowerCase() === cleanNoU ||
+          (targetUsername && p?.username?.toLowerCase() === targetUsername.toLowerCase()) ||
+          (targetEmail && p?.email?.toLowerCase() === targetEmail)
+        ) {
+          userProfiles.delete(k);
+        }
+      }
+      await persistUserProfilesToR2();
+
+      leaderboard.removeTrader(targetUserId);
+      tournamentService.removeUser(targetUserId);
+      invalidateCanonicalStatsCache();
+
+      console.log(`[ADMIN_DELETE_USER_SUCCESS] User purged: ${targetUserId}`);
+      return res.json({
+        success: true,
+        deletedUserId: targetUserId,
+        deletedUsername: targetUsername || undefined,
+        message: 'User account and associated data have been permanently deleted.',
+      });
+    } catch (err) {
+      console.error('[ADMIN_DELETE_USER_ERROR]', err);
+      return res.status(500).json({ success: false, error: 'Failed to delete user account.' });
+    }
+  });
+
   // Public Community Contenders List (Sanitized: email and account number stripped)
   app.get('/api/users', async (_req: Request, res: Response) => {
     await profilesReadyPromise;

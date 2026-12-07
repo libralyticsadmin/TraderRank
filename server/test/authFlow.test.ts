@@ -415,4 +415,46 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
     const getProf = await fetch(`${baseUrl}/api/auth/profile?userId=${encodeURIComponent(body.user.id)}`);
     expect(getProf.status).toBe(404);
   });
+
+  it('should allow admin to purge a single user via DELETE /api/admin/users/:identifier so the email can re-register', async () => {
+    const suffix = Date.now();
+    const u = { username: `AdminDel_${suffix}`, email: `admindel_${suffix}@example.com`, password: 'Password123!' };
+
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(u),
+    });
+    expect(reg.status).toBe(201);
+
+    const prevKey = process.env.ADMIN_API_KEY;
+    process.env.ADMIN_API_KEY = 'test-admin-secret-key';
+    try {
+      // Unauthenticated admin delete must fail with 401
+      const unauth = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(u.email)}`, {
+        method: 'DELETE',
+      });
+      expect(unauth.status).toBe(401);
+
+      // Authenticated admin delete succeeds
+      const ok = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(u.email)}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-key': 'test-admin-secret-key' },
+      });
+      expect(ok.status).toBe(200);
+      const delBody = await ok.json();
+      expect(delBody.success).toBe(true);
+
+      // Same email and username can now register again cleanly
+      const reReg = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...u, password: 'NewPassword456!' }),
+      });
+      expect(reReg.status).toBe(201);
+    } finally {
+      if (prevKey === undefined) delete process.env.ADMIN_API_KEY;
+      else process.env.ADMIN_API_KEY = prevKey;
+    }
+  });
 });
