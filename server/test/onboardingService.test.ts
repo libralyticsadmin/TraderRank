@@ -279,4 +279,11 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
     const account = AccountConnectorService.getInstance().getAccount(job.accountId!);
     expect(account?.balance).toBe(812.34);
   });
+
+  it('routes XMTrading servers to singapore region and EU/global servers to london', () => {
+    expect(MetaApiClient.selectRegionForServer('XMTrading-MT5 2')).toBe('singapore');
+    expect(MetaApiClient.selectRegionForServer('AxioryAsia-Live')).toBe('singapore');
+    expect(MetaApiClient.selectRegionForServer('XMGlobal-MT5 10')).toBe('london');
+    expect(MetaApiClient.selectRegionForServer('ICMarketsSC-Live01')).toBe('london');
+  });
 });

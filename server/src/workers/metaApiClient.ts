@@ -109,6 +109,15 @@ export class MetaApiClient {
     this.token = token || process.env.META_API_TOKEN || '';
   }
 
+  public static selectRegionForServer(server: string): string {
+    const envRegion = String(process.env.METAAPI_REGION || '').trim().toLowerCase();
+    if (envRegion) return envRegion;
+    if (/xmtrading|tokyo|asia|singapore/i.test(String(server || ''))) {
+      return 'singapore';
+    }
+    return 'london';
+  }
+
   public getClientBaseUrl(metaApiAccountId?: string): string {
     const region = (metaApiAccountId && this.accountRegions.get(metaApiAccountId)) || 'london';
     return `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
@@ -335,9 +344,10 @@ export class MetaApiClient {
       return { id: found.id, isNew: false, state: found.state };
     }
 
-    // 2. Provision new account in MetaApi (London region close to LD4 broker datacenters)
+    // 2. Provision new account in MetaApi (Singapore for XMTrading/APAC brokers, London for EU/LD4 brokers)
     const isXmMt5 = platform.toUpperCase() === 'MT5' && /xm/i.test(server);
     const provisioningProfileId = isXmMt5 ? await this.getXmMt5ProvisioningProfileId() : undefined;
+    const region = MetaApiClient.selectRegionForServer(server);
 
     const accountPayload: Record<string, any> = {
       name: `TraderRank-${login}`,
@@ -346,7 +356,7 @@ export class MetaApiClient {
       server,
       password: investorPassword,
       platform: platform.toLowerCase(),
-      region: 'london',
+      region,
       magic: 0,
       quoteStreamingIntervalInSeconds: 2.5,
     };
