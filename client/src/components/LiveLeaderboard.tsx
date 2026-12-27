@@ -446,6 +446,7 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
               <option value="Axiory">Axiory</option>
               <option value="Vantage">Vantage</option>
               <option value="Vanguard">Vanguard</option>
+              <option value="Lirunex">Lirunex</option>
               <option value="IC_MARKETS">IC Markets</option>
             </select>
           </div>

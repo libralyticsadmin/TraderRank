@@ -60,6 +60,7 @@ const BROKERS: { id: Broker; name: string; tag: string; desc: string; url?: stri
   { id: 'Axiory', name: 'Axiory', tag: 'MT4 / MT5', desc: 'Direct bridge via broker-agnostic Gateway' },
   { id: 'Vantage', name: 'Vantage FX', tag: 'MT4 / MT5', desc: 'Secure read-only investor feed' },
   { id: 'Vanguard', name: 'Vanguard Markets', tag: 'Index & CFDs', desc: 'Institutional index and Forex execution bridge' },
+  { id: 'Lirunex', name: 'Lirunex', tag: 'MT4 / MT5', desc: 'Connect via MT4/MT5 Gateway with Investor Password', url: 'https://client.lirunex.online/auth/login?lang=en-us' },
   { id: 'OTHER', name: 'Other MT4/MT5 Broker', tag: 'Universal', desc: 'Any MetaTrader server globally' },
 ];
 
@@ -222,6 +223,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
     else if (broker === 'Axiory') setServerName('Axiory-Live 01');
     else if (broker === 'Vantage') setServerName('VantageFX-Live 2');
     else if (broker === 'Vanguard') setServerName('Vanguard-MT5');
+    else if (broker === 'Lirunex') setServerName('LirunexLimited-Live-MT5');
     else if (broker === 'OTHER') setServerName('');
     setStep(3);
   };
@@ -799,6 +801,12 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                           } else if (newPlatform === 'MT4' && /sc-live/i.test(serverName)) {
                             setServerName('ICMarkets-Live 01');
                           }
+                        } else if (selectedBroker === 'Lirunex') {
+                          if (newPlatform === 'MT5' && !/mt5/i.test(serverName)) {
+                            setServerName('LirunexLimited-Live-MT5');
+                          } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
+                            setServerName('LirunexLimited-Live');
+                          }
                         }
                       }}
                     >
@@ -942,6 +950,10 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                       MT5: ['Vanguard-MT5', 'Vanguard-Live'],
                       MT4: ['Vanguard-Live', 'Vanguard-Demo'],
                     },
+                    Lirunex: {
+                      MT5: ['LirunexLimited-Live-MT5', 'LirunexLimited-Live-MT5-2', 'LirunexLimited-Live2', 'LirunexLimited-Demo'],
+                      MT4: ['LirunexLimited-Live', 'LirunexLimited-Live2', 'LirunexLimited-Demo'],
+                    },
                   };
 
                   const brokerMap = categorizedPresets[selectedBroker];
@@ -1007,6 +1019,18 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                             style={{ color: '#0abab5', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                           >
                             {t.connector.findIcServer} →
+                          </a>
+                        </div>
+                      )}
+                      {selectedBroker === 'Lirunex' && (
+                        <div style={{ fontSize: '11px', marginTop: '4px' }}>
+                          <a
+                            href="https://client.lirunex.online/auth/login?lang=en-us"
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ color: '#0abab5', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            Open Lirunex Client Portal →
                           </a>
                         </div>
                       )}

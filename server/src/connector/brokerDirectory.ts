@@ -76,6 +76,13 @@ export class BrokerDirectory {
     { broker: 'Vanguard', serverName: 'Vanguard-MT5', platform: 'MT5', isDemo: false },
     { broker: 'Vanguard', serverName: 'Vanguard-Demo', platform: 'MT5', isDemo: true },
 
+    // Lirunex MT5 / MT4
+    { broker: 'Lirunex', serverName: 'LirunexLimited-Live-MT5', platform: 'MT5', isDemo: false },
+    { broker: 'Lirunex', serverName: 'LirunexLimited-Live-MT5-2', platform: 'MT5', isDemo: false },
+    { broker: 'Lirunex', serverName: 'LirunexLimited-Live2', platform: 'MT5', isDemo: false },
+    { broker: 'Lirunex', serverName: 'LirunexLimited-Live', platform: 'MT4', isDemo: false },
+    { broker: 'Lirunex', serverName: 'LirunexLimited-Demo', platform: 'MT5', isDemo: true },
+
     // Axiory MT5 / MT4
     { broker: 'Axiory', serverName: 'Axiory-Live', platform: 'MT5', isDemo: false },
     { broker: 'Axiory', serverName: 'Axiory-Demo', platform: 'MT5', isDemo: true },
@@ -113,6 +120,7 @@ export class BrokerDirectory {
   public resolveBroker(serverName: string): Broker {
     const s = serverName.toLowerCase();
     if (s.includes('xmtrading') || s.includes('xm trading') || s.includes('xm japan')) return 'XMTrading';
+    if (s.includes('lirunex')) return 'Lirunex';
     if (s.includes('vanguard')) return 'Vanguard';
     if (s.includes('icmarket') || s.includes('ic market') || s.includes('ic.com') || s.includes('ictrading') || s.includes('ic trading')) return 'IC_MARKETS';
     if (s.includes('exness')) return 'Exness';
@@ -138,6 +146,8 @@ export class BrokerDirectory {
         return 'https://www.vantagemarkets.com';
       case 'Vanguard':
         return 'https://vanguardmarkets.com';
+      case 'Lirunex':
+        return 'https://client.lirunex.online/auth/login?lang=en-us';
       default:
         return 'https://www.ic.com/en/?camp=57406';
     }

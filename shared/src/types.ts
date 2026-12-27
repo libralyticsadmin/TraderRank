@@ -3,7 +3,7 @@
  * Compliant with PRD v1 and Infrastructure Design v1
  */
 
-export type Broker = 'XM' | 'Axiory' | 'Exness' | 'Vantage' | 'IC_MARKETS' | 'XMTrading' | 'Vanguard' | 'OTHER';
+export type Broker = 'XM' | 'Axiory' | 'Exness' | 'Vantage' | 'IC_MARKETS' | 'XMTrading' | 'Vanguard' | 'Lirunex' | 'OTHER';
 
 export type IntegrationType = 'mt_gateway' | 'exness_native';
 

@@ -632,6 +632,7 @@ export class AccountConnectorService {
         const serverLower = (p.server || '').toLowerCase();
         const brokerName: Broker = (
           serverLower.includes('xmtrading') ? 'XMTrading' :
+          serverLower.includes('lirunex') ? 'Lirunex' :
           serverLower.includes('vanguard') ? 'Vanguard' :
           serverLower.includes('icmarket') ? 'IC_MARKETS' :
           serverLower.includes('xm') ? 'XM' :

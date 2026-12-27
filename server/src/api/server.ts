@@ -1471,6 +1471,16 @@ export function createServer() {
           minLeverage: '1:500',
           executionType: 'Raw ECN / Standard STP',
         },
+        {
+          id: 'Lirunex',
+          name: 'Lirunex',
+          website: 'https://client.lirunex.online/auth/login?lang=en-us',
+          supportedPlatforms: ['MT4', 'MT5'],
+          connectionMethod: 'MetaApi Cloud Bridge / Read-Only Investor',
+          region: 'Cyprus, Maldives, Marshall Islands',
+          minLeverage: '1:500',
+          executionType: 'Standard / Prime / Pro',
+        },
       ],
     });
   });
@@ -1480,7 +1490,7 @@ export function createServer() {
     const broker = req.query.broker as Broker | undefined;
     const servers = brokerDir.getSupportedServers(broker);
     res.json({
-      supportedBrokers: ['IC_MARKETS', 'EXNESS', 'XM', 'AXIORY', 'VANTAGE'],
+      supportedBrokers: ['IC_MARKETS', 'EXNESS', 'XM', 'AXIORY', 'VANTAGE', 'LIRUNEX'],
       totalServers: servers.length,
       officialLinks: {
         IC_MARKETS: 'https://www.ic.com/en/?camp=57406',
@@ -1488,6 +1498,7 @@ export function createServer() {
         XM: 'https://www.xm.com',
         AXIORY: 'https://www.axiory.com',
         VANTAGE: 'https://www.vantagemarkets.com',
+        LIRUNEX: 'https://client.lirunex.online/auth/login?lang=en-us',
       },
       servers,
     });
@@ -1706,7 +1717,7 @@ export function createServer() {
     // Registered TradeRank accounts can enter the tournament arena first and connect their
     // read-only MT4/MT5 trading account afterward to begin tracking live pips.
 
-    const ALLOWED_BROKERS = new Set<string>(['XM', 'XMTrading', 'Exness', 'Axiory', 'Vantage', 'IC_MARKETS', 'Vanguard', 'OTHER']);
+    const ALLOWED_BROKERS = new Set<string>(['XM', 'XMTrading', 'Exness', 'Axiory', 'Vantage', 'IC_MARKETS', 'Vanguard', 'Lirunex', 'OTHER']);
     const requestedBroker = typeof broker === 'string' ? broker.trim() : '';
     let safeBroker: Broker = 'XM';
     if (userAccounts.length > 0) {

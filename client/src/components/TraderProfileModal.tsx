@@ -1232,6 +1232,7 @@ export const TraderProfileModal: React.FC<TraderProfileModalProps> = ({ trader, 
     { id: 'Axiory', label: 'Axiory' },
     { id: 'Vantage', label: 'Vantage' },
     { id: 'Vanguard', label: 'Vanguard' },
+    { id: 'Lirunex', label: 'Lirunex' },
   ];
 
   const formatUsdSigned = (val: number) => {

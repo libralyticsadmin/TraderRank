@@ -168,6 +168,28 @@ export const BROKER_PARTNERS: Record<Broker, BrokerPartnerInfo> = {
       note: 'Read-only connection verifies historical and live trades securely.',
     },
   },
+  Lirunex: {
+    broker: 'Lirunex',
+    displayName: 'Lirunex',
+    affiliateUrl: 'https://client.lirunex.online/auth/login?lang=en-us',
+    partnerCode: 'TRADERANK',
+    badgeText: 'MT4 / MT5 Multi-Asset Execution',
+    keyPerks: [
+      'Direct MT4 & MT5 Investor (Read-Only) Gateway Support',
+      'Standard, Prime & Pro Account Connectivity',
+      'Zero-Write physical execution guard via Investor Password',
+      'Full participation in Global Verified Leaderboards & Tournaments',
+    ],
+    subAccountGuide: {
+      steps: [
+        'Log in to your Lirunex Client Portal (client.lirunex.online)',
+        'Open or select your MT4/MT5 trading account',
+        'Copy your Server Name (e.g. LirunexLimited-Live-MT5) and Investor (Read-Only) Password',
+        'Connect via TradeRank Zero-Write Connection Wizard',
+      ],
+      note: 'Read-only connection verifies historical and live trades securely without trade access.',
+    },
+  },
   OTHER: {
     broker: 'OTHER',
     displayName: 'Any MetaTrader Broker',

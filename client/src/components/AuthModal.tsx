@@ -738,6 +738,7 @@ export const AuthModal: React.FC = () => {
                   <option value="XMTrading">XMTrading (Japan)</option>
                   <option value="Axiory">Axiory</option>
                   <option value="Vantage">Vantage</option>
+                  <option value="Lirunex">Lirunex</option>
                   <option value="IC_MARKETS">IC Markets</option>
                 </select>
               </div>
