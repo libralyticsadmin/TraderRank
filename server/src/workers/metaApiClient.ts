@@ -109,12 +109,9 @@ export class MetaApiClient {
     this.token = token || process.env.META_API_TOKEN || '';
   }
 
-  public static selectRegionForServer(server: string): string {
+  public static selectRegionForServer(_server: string): string {
     const envRegion = String(process.env.METAAPI_REGION || '').trim().toLowerCase();
-    if (envRegion) return envRegion;
-    if (/xmtrading|lirunex|tokyo|asia|singapore/i.test(String(server || ''))) {
-      return 'singapore';
-    }
+    if (envRegion === 'london' || envRegion === 'backup-new-york') return envRegion;
     return 'london';
   }
 
