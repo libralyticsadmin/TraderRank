@@ -245,6 +245,7 @@ export class AccountConnectorService {
       margin: accountMargin,
       freeMargin: details.freeMargin ?? details.equity - accountMargin,
       currency: details.currency,
+      isCentAccount: details.isCentAccount ?? existingAcc?.isCentAccount ?? false,
       leverage: details.leverage,
       vaultSecretRef,
       metaApiAccountId: validation.accountDetails?.metaApiAccountId,
@@ -727,6 +728,7 @@ export class AccountConnectorService {
           margin: info?.margin ?? existingAcc?.margin ?? 0,
           freeMargin: info?.freeMargin ?? existingAcc?.freeMargin ?? 0,
           currency: effectiveCurrency,
+          isCentAccount: info?.isCentAccount ?? existingAcc?.isCentAccount ?? false,
           leverage: info?.leverage ?? existingAcc?.leverage ?? 0,
           lastConnectedAt: isLiveConnected ? new Date().toISOString() : existingAcc?.lastConnectedAt,
           disconnectedSince: isLiveConnected || isHibernated ? undefined : existingAcc?.disconnectedSince,
@@ -1230,7 +1232,8 @@ export class AccountConnectorService {
 
         const isBrokerJpy =
           (acc?.serverName && (acc.serverName.toLowerCase().includes('xmtrading') || acc.serverName.toLowerCase().includes('japan') || acc.serverName.toLowerCase().includes('jpy')));
-        const conversionRate = (tradeCurrency === 'USD' && isBrokerJpy) ? 155.0 : 1.0;
+        const centDivisor = acc?.isCentAccount ? 100 : 1;
+        const conversionRate = ((tradeCurrency === 'USD' && isBrokerJpy) ? 155.0 : 1.0) * centDivisor;
 
         const rawProfit = Number(outDeals.reduce((sum, d) => sum + Number(d.profit ?? 0), 0).toFixed(2));
         const rawComm = Number(deals.reduce((sum, d) => sum + Number(d.commission ?? 0), 0).toFixed(2));
@@ -1285,7 +1288,8 @@ export class AccountConnectorService {
 
         const isBrokerJpy =
           (acc?.serverName && (acc.serverName.toLowerCase().includes('xmtrading') || acc.serverName.toLowerCase().includes('japan') || acc.serverName.toLowerCase().includes('jpy')));
-        const conversionRate = (tradeCurrency === 'USD' && isBrokerJpy) ? 155.0 : 1.0;
+        const centDivisor = acc?.isCentAccount ? 100 : 1;
+        const conversionRate = ((tradeCurrency === 'USD' && isBrokerJpy) ? 155.0 : 1.0) * centDivisor;
 
         const rawProfit = Number(outDeals.reduce((sum, d) => sum + Number(d.profit ?? 0), 0).toFixed(2));
         const rawComm = Number(outDeals.reduce((sum, d) => sum + Number(d.commission ?? 0), 0).toFixed(2));

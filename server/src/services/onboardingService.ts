@@ -528,6 +528,7 @@ export class OnboardingService {
           margin: info.margin,
           freeMargin: info.freeMargin,
           currency: info.currency,
+          isCentAccount: info.isCentAccount,
           leverage: info.leverage,
           metaApiAccountId: id,
         },

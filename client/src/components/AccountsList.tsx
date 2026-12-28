@@ -245,6 +245,15 @@ export const AccountsList: React.FC<AccountsListProps> = ({ accounts, onDisconne
                         <Zap size={11} style={{ marginRight: '3px' }} /> MetaApi Cloud
                       </span>
                     )}
+                    {acc.isCentAccount && (
+                      <span
+                        className="brand-badge"
+                        style={{ fontSize: '10px', background: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.35)' }}
+                        title="Cent account detected (e.g. USC). Balance, equity, and profit are automatically normalized ÷100 to standard currency."
+                      >
+                        CENT (÷100 {acc.currency || 'USD'})
+                      </span>
+                    )}
                     {acc.hibernated ? (
                       <span
                         className="status-pill"

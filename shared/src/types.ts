@@ -44,6 +44,8 @@ export interface TradingAccount {
   margin: number;
   freeMargin: number;
   currency: string;
+  /** True when the broker account is a Cent account (e.g. USC/USDC/EURC, 100x scaled) — all monetary figures normalized ÷100 to base currency. */
+  isCentAccount?: boolean;
   leverage: number;
   vaultSecretRef: string; // Reference pointer into isolated Secrets Vault
   metaApiAccountId?: string; // Optional MetaApi cloud account identifier
@@ -91,6 +93,7 @@ export interface ValidationResult {
     margin?: number;
     freeMargin?: number;
     currency: string;
+    isCentAccount?: boolean;
     leverage: number;
     metaApiAccountId?: string;
   };

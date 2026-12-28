@@ -6,6 +6,7 @@
 
 import { instrumentedFetch } from '../utils/externalCall.js';
 import { isSimulatedDataAllowed } from '../core/dataPolicy.js';
+import { isCentCurrency, normalizeCentBaseCurrency } from '../utils/currencyFlow.js';
 
 type ProvisionProbeResult =
   | { status: 'connected'; id: string; info: MetaApiAccountInfo }
@@ -18,6 +19,8 @@ export interface MetaApiAccountInfo {
   platform: 'MT4' | 'MT5';
   broker: string;
   currency: string;
+  rawCurrency?: string;
+  isCentAccount?: boolean;
   server: string;
   balance: number;
   equity: number;
@@ -101,6 +104,7 @@ export class MetaApiClient {
   private provisioningBaseUrl = 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai';
   private metaStatsBaseUrl = 'https://metastats-api-v1.agiliumtrade.agiliumtrade.ai';
   private accountRegions = new Map<string, string>();
+  private centAccountIds = new Set<string>();
   private positionsCache = new Map<string, { positions: MetaApiPosition[]; fetchedAt: number }>();
   private positionsInFlight = new Map<string, Promise<MetaApiPosition[]>>();
   private positionsBackoff = new Map<string, { failures: number; retryAfter: number }>();
@@ -602,15 +606,27 @@ export class MetaApiClient {
       });
       if (!res.ok) return null;
       const info = await res.json() as any;
+      const rawCurrency = String(info.currency || 'USD').trim().toUpperCase();
+      const exchangeRate = typeof info.accountCurrencyExchangeRate === 'number' ? info.accountCurrencyExchangeRate : undefined;
+      const isCent = isCentCurrency(rawCurrency, exchangeRate);
+      if (isCent) {
+        this.centAccountIds.add(metaApiAccountId);
+      } else {
+        this.centAccountIds.delete(metaApiAccountId);
+      }
+      const divisor = isCent ? 100 : 1;
+      const normalizedCurrency = isCent ? normalizeCentBaseCurrency(rawCurrency) : rawCurrency;
       return {
         platform: (info.platform || 'MT5').toUpperCase() as 'MT4' | 'MT5',
         broker: info.broker || 'MT-Broker',
-        currency: info.currency || 'USD',
+        currency: normalizedCurrency,
+        rawCurrency,
+        isCentAccount: isCent,
         server: info.server || 'Default',
-        balance: Number(info.balance ?? 0),
-        equity: Number(info.equity ?? info.balance ?? 0),
-        margin: Number(info.margin ?? 0),
-        freeMargin: Number(info.freeMargin ?? info.balance ?? 0),
+        balance: Number((Number(info.balance ?? 0) / divisor).toFixed(2)),
+        equity: Number((Number(info.equity ?? info.balance ?? 0) / divisor).toFixed(2)),
+        margin: Number((Number(info.margin ?? 0) / divisor).toFixed(2)),
+        freeMargin: Number((Number(info.freeMargin ?? info.balance ?? 0) / divisor).toFixed(2)),
         leverage: Number(info.leverage ?? 100),
         name: info.name ? String(info.name).trim() : undefined,
       };
@@ -852,6 +868,7 @@ export class MetaApiClient {
           return cached?.positions ?? [];
         }
         this.positionsBackoff.delete(metaApiAccountId);
+        const posDivisor = this.centAccountIds.has(metaApiAccountId) ? 100 : 1;
         const parsed: MetaApiPosition[] = data.map((p: any) => ({
           id: String(p.id || p._id || p.positionId),
           symbol: p.symbol,
@@ -859,9 +876,9 @@ export class MetaApiClient {
           volume: Number(p.volume ?? 0),
           openPrice: Number(p.openPrice ?? 0),
           currentPrice: Number(p.currentPrice ?? p.openPrice ?? 0),
-          profit: Number(p.profit ?? 0),
-          swap: Number(p.swap ?? 0),
-          commission: Number(p.commission ?? 0),
+          profit: Number((Number(p.profit ?? 0) / posDivisor).toFixed(2)),
+          swap: Number((Number(p.swap ?? 0) / posDivisor).toFixed(2)),
+          commission: Number((Number(p.commission ?? 0) / posDivisor).toFixed(2)),
           openTime: p.time ? new Date(p.time).toISOString() : new Date().toISOString(),
           updateTime: p.updateTime ? new Date(p.updateTime).toISOString() : new Date().toISOString(),
         }));
