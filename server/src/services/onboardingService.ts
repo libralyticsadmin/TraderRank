@@ -72,7 +72,7 @@ export const ONBOARDING_FAILURE_MESSAGES: Record<OnboardingFailureReason, string
   INVALID_CREDENTIALS: 'The broker rejected the login. Check the account number and the investor (read-only) password.',
   SERVER_NOT_FOUND: 'The broker server name was not recognised. Copy the exact server name from your broker welcome email or MT4/MT5 terminal.',
   BROKER_UNREACHABLE: 'The broker server could not be reached. It may be under maintenance — please try again later.',
-  TIMEOUT: 'We could not log in to the broker in time. This usually means the investor password or server name is wrong. Please re-enter them.',
+  TIMEOUT: 'The broker bridge took too long to finish connecting. Your credentials may still be valid — please wait a moment and click Retry Connection.',
   QUOTA_EXCEEDED: 'Our broker connection capacity is temporarily full. Our team has been notified — please try again later.',
   INTEGRATION_ERROR: 'A temporary problem on our side prevented the connection. Our team has been notified — please try again shortly.',
   RATE_LIMITED: 'Login attempts for this account were rejected too many times recently. The broker has placed the account on a temporary cooldown (~15 minutes). Please wait before retrying with your verified MT5 password.',
@@ -107,7 +107,7 @@ export class OnboardingService {
 
   private get redeployAfterMs(): number {
     const v = Number(process.env.ONBOARDING_REDEPLOY_AFTER_MS);
-    return Number.isFinite(v) && v > 0 ? v : 2 * 60 * 1000;
+    return Number.isFinite(v) && v > 0 ? v : 3.5 * 60 * 1000;
   }
 
   /** Test hook. */

@@ -287,8 +287,9 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
     expect(account?.balance).toBe(812.34);
   });
 
-  it('routes XMTrading servers to singapore region and EU/global servers to london', () => {
+  it('routes XMTrading and Lirunex servers to singapore region and EU/global servers to london', () => {
     expect(MetaApiClient.selectRegionForServer('XMTrading-MT5 2')).toBe('singapore');
+    expect(MetaApiClient.selectRegionForServer('LirunexLimited-Live-MT5-2')).toBe('singapore');
     expect(MetaApiClient.selectRegionForServer('AxioryAsia-Live')).toBe('singapore');
     expect(MetaApiClient.selectRegionForServer('XMGlobal-MT5 10')).toBe('london');
     expect(MetaApiClient.selectRegionForServer('ICMarketsSC-Live01')).toBe('london');

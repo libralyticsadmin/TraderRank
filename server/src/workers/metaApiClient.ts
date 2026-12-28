@@ -112,7 +112,7 @@ export class MetaApiClient {
   public static selectRegionForServer(server: string): string {
     const envRegion = String(process.env.METAAPI_REGION || '').trim().toLowerCase();
     if (envRegion) return envRegion;
-    if (/xmtrading|tokyo|asia|singapore/i.test(String(server || ''))) {
+    if (/xmtrading|lirunex|tokyo|asia|singapore/i.test(String(server || ''))) {
       return 'singapore';
     }
     return 'london';
