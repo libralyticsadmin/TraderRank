@@ -24,7 +24,7 @@ function stubFetch(handler: Handler) {
     calls.push({ url, method: init?.method || 'GET' });
     const hit = handler(url, init) ||
       (url.includes('/positions') || url.includes('/history-deals') ? { status: 200, body: [] } : { status: 404, body: {} });
-    return new Response(JSON.stringify(hit.body), { status: hit.status, headers: { 'Content-Type': 'application/json' } });
+    return new Response(hit.status === 204 ? null : JSON.stringify(hit.body), { status: hit.status, headers: { 'Content-Type': 'application/json' } });
   }));
   return calls;
 }
@@ -56,7 +56,10 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
     service.setMetaApiClient(new MetaApiClient(TOKEN));
     alertService.reset();
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // startJob schedules work after returning. Keep the transport stub until it settles.
+    await service.waitForIdle();
+    vi.useRealTimers();
     service.reset();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -104,6 +107,7 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
   });
 
   it('times out, frees the MetaApi slot it created, and never fabricates an account', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     vi.stubEnv('ONBOARDING_TIMEOUT_MS', '50');
     const calls = stubFetch((url, init) => {
       if (url.endsWith('/users/current/accounts') && init?.method === 'POST') return { status: 201, body: { id: 'meta_new_3', state: 'DEPLOYED' } };
@@ -113,7 +117,8 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
       return undefined;
     });
     const job = await service.startJob('u_onb_3', 'OnbTrader3', 'XM', creds('55501003'));
-    await new Promise(r => setTimeout(r, 80));
+    await service.waitForIdle();
+    vi.setSystemTime(Date.now() + 80);
     await drive(service, job);
     expect(job.status).toBe('FAILED');
     expect(job.reason).toBe('TIMEOUT');
@@ -240,6 +245,7 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
   }, 15000);
 
   it('issues a one-time redeploy recovery when a DEPLOYED account stalls in DISCONNECTED past threshold', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     vi.stubEnv('ONBOARDING_REDEPLOY_AFTER_MS', '20');
     let redeployCount = 0;
     const calls = stubFetch((url, init) => {
@@ -269,8 +275,9 @@ describe('OnboardingService — background broker onboarding (live mode)', () =>
     // First step: PROVISIONING -> CONNECTING
     await drive(service, job, 1);
     expect(job.status).toBe('CONNECTING');
-    // Wait past ONBOARDING_REDEPLOY_AFTER_MS so checkConnection triggers one-time redeploy
-    await new Promise(r => setTimeout(r, 30));
+    // Advance past ONBOARDING_REDEPLOY_AFTER_MS so checkConnection triggers one-time redeploy
+    await service.waitForIdle();
+    vi.setSystemTime(Date.now() + 30);
     await drive(service, job, 10);
 
     expect(job.status).toBe('CONNECTED');

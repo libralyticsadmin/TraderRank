@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { AuthService } from '../src/services/authService.js';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import http from 'http';
 
@@ -9,6 +10,7 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
   let port: number;
   let baseUrl: string;
 
+  useMarketFixtures();
   beforeAll(async () => {
     await auth.loadCredentials();
     const appBundle = createServer();
@@ -90,12 +92,20 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
   });
 
   it('should reject login with wrong password and accept login with correct password', async () => {
+    const loginUser = 'LoginFixture';
+    const registered = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: loginUser, email: 'login-fixture@example.com', password: 'SafePassword123!' }),
+    });
+    expect(registered.status).toBe(201);
+
     // 1. Wrong password must fail with 401
     const failRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        emailOrUser: uniqueUser,
+        emailOrUser: loginUser,
         password: 'IncorrectPassword',
       }),
     });
@@ -108,7 +118,7 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        emailOrUser: uniqueUser,
+        emailOrUser: loginUser,
         password: 'SafePassword123!',
       }),
     });
@@ -116,7 +126,7 @@ describe('Real Authentication, Session Tokens & Data Protection', () => {
     const successBody = await successRes.json();
     expect(successBody.success).toBe(true);
     expect(successBody.token).toBeDefined();
-    expect(successBody.user.username).toBe(uniqueUser);
+    expect(successBody.user.username).toBe(loginUser);
   });
 
   it('should protect PUT /api/auth/profile from unauthorized modification', async () => {

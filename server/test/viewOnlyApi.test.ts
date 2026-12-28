@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import type { Server } from 'http';
 
@@ -6,6 +7,7 @@ describe('View-Only MetaTrader API & Zero-Write Security Integration', () => {
   let serverInstance: Server;
   let baseUrl: string;
 
+  useMarketFixtures();
   beforeAll(async () => {
     const { server } = createServer();
     serverInstance = server.listen(0);

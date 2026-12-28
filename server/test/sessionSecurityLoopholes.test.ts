@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'http';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import { AuthService } from '../src/services/authService.js';
 import { AccountConnectorService } from '../src/connector/accountConnector.js';
@@ -11,6 +12,7 @@ describe('Session Security & Loophole Regression Suite', () => {
   const authService = AuthService.getInstance();
   const connector = AccountConnectorService.getInstance();
 
+  useMarketFixtures();
   beforeAll(async () => {
     const instance = createServer();
     server = instance.server;

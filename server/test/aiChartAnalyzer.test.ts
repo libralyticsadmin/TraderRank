@@ -1,10 +1,31 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AiChartAnalyzer } from '../src/market/aiChartAnalyzer.js';
-import { AllTickAdapter } from '../src/market/alltickAdapter.js';
+import type { ICandleProvider } from '../src/market/aiChartAnalyzer.js';
 
 describe('AiChartAnalyzer - Multi-Timeframe Chart Analysis (15m, 4h, 1D, 1W)', () => {
-  const adapter = new AllTickAdapter('4554c41c6fc5298fb839ca4530639663-c-app');
-  const analyzer = new AiChartAnalyzer(adapter);
+  const fetchCandlesticks = vi.fn<ICandleProvider['fetchCandlesticks']>(async (
+    symbol = 'USDJPY', timeframe = '15m', count = 60,
+  ) => {
+    const end = Date.parse('2026-10-06T12:00:00Z');
+    const step = symbol === 'USDJPY' ? 0.01 : 0.0001;
+    const seconds: Record<string, number> = { '15m': 900, '4h': 14400, '1D': 86400, '1W': 604800 };
+    const interval = seconds[timeframe];
+    if (!interval) throw new Error(`Unexpected timeframe: ${timeframe}`);
+    const bars = Array.from({ length: count }, (_, i) => {
+      const offset = count - 1 - i;
+      const close = (symbol === 'USDJPY' ? 151.32 : 1.085) - offset * step;
+      return {
+        timestamp: end / 1000 - offset * interval, open: close - step, close,
+        high: close + 2 * step, low: close - 2 * step, volume: 1000 + i,
+      };
+    });
+    return { symbol, timeframe, bars, source: 'ALLTICK_LIVE', lastUpdated: new Date(end).toISOString() };
+  });
+  let analyzer: AiChartAnalyzer;
+  beforeEach(() => {
+    fetchCandlesticks.mockClear();
+    analyzer = new AiChartAnalyzer({ fetchCandlesticks });
+  });
 
   it('performs full AI multi-timeframe analysis on USDJPY', async () => {
     const report = await analyzer.analyzeSymbol('USDJPY', true);
@@ -48,12 +69,11 @@ describe('AiChartAnalyzer - Multi-Timeframe Chart Analysis (15m, 4h, 1D, 1W)', (
 
     // Strictly monotonic TP ordering and valid R1/S1 relative to spot
     const spot = report.timeframes.m15.currentPrice;
-    if (spot > 0) {
-      expect(report.keyLevels.r1).toBeGreaterThan(spot);
-      expect(report.keyLevels.r2).toBeGreaterThan(report.keyLevels.r1);
-      expect(report.keyLevels.s1).toBeLessThan(spot);
-      expect(report.keyLevels.s2).toBeLessThan(report.keyLevels.s1);
-    }
+    expect(spot).toBe(151.32);
+    expect(report.keyLevels.r1).toBeGreaterThan(spot);
+    expect(report.keyLevels.r2).toBeGreaterThan(report.keyLevels.r1);
+    expect(report.keyLevels.s1).toBeLessThan(spot);
+    expect(report.keyLevels.s2).toBeLessThan(report.keyLevels.s1);
     const isBull =
       report.bias === 'STRONG_BUY' ||
       report.bias === 'BUY' ||
@@ -82,5 +102,8 @@ describe('AiChartAnalyzer - Multi-Timeframe Chart Analysis (15m, 4h, 1D, 1W)', (
     const rep2 = await analyzer.analyzeSymbol('EURUSD', false);
 
     expect(rep1.timestamp).toBe(rep2.timestamp);
+    expect(fetchCandlesticks).toHaveBeenCalledTimes(4);
+    await analyzer.analyzeSymbol('EURUSD', true);
+    expect(fetchCandlesticks).toHaveBeenCalledTimes(8);
   });
 });

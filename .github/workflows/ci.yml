@@ -2,34 +2,84 @@ name: CI
 
 on:
   push:
-    branches:
-      - master
-      - main
+    branches: [master, main]
   pull_request:
-    branches:
-      - master
-      - main
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  server:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: '20'
-
-      - name: Install, build, and test server
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck:tests
+      - name: Test default order and five reproducible shuffles
+        shell: bash
         run: |
-          npm --prefix server ci
-          npm --prefix server run build
-          npm --prefix server test
+          mkdir -p test-results
+          result=0
+          for seed in default 1 42 127 3429 90210; do
+            echo "::group::Vitest order $seed"
+            args=()
+            if [[ "$seed" != default ]]; then
+              args+=(--sequence.shuffle --sequence.seed="$seed")
+            fi
+            npm test -- "${args[@]}" --reporter=default --reporter=junit \
+              --outputFile.junit="test-results/$seed.xml" || result=1
+            echo "::endgroup::"
+          done
+          exit "$result"
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-test-results
+          path: server/test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
-      - name: Install and build client
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm --prefix client ci
+      - run: npm --prefix client run build
+
+  # Preserve the original required check name while both jobs run independently.
+  build-and-test:
+    needs: [server, client]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require both jobs to pass
         run: |
-          npm --prefix client ci
-          npm --prefix client run build
+          test "${{ needs.server.result }}" = success
+          test "${{ needs.client.result }}" = success

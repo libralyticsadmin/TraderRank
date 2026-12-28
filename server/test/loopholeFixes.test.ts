@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'http';
 import { AuthService } from '../src/services/authService.js';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import { TournamentService } from '../src/services/tournamentService.js';
 import { getStreakStatus } from '../../shared/src/gamification.js';
@@ -11,6 +12,7 @@ describe('Security & Loophole Remediation Tests', () => {
   let server: http.Server;
   let baseUrl: string;
 
+  useMarketFixtures();
   beforeAll(async () => {
     await auth.loadCredentials();
     const appBundle = createServer();

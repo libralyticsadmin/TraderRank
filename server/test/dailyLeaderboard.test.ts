@@ -63,7 +63,6 @@ describe('Daily Winning Pips & Best Trader Engine', () => {
       openTime: new Date().toISOString(),
       closeTime: new Date().toISOString(),
     });
-    await new Promise(r => setTimeout(r, 50));
   });
 
   it('should calculate daily leaderboard and identify Daily Best Trader', () => {
@@ -118,8 +117,6 @@ describe('Daily Winning Pips & Best Trader Engine', () => {
       },
     ]);
 
-    // Allow event loop processing
-    await new Promise(r => setTimeout(r, 50));
 
     const updatedDaily = leaderboard.getDailyLeaderboard();
     const updatedTrader = updatedDaily.standings.find(s => s.userId === 'u_apex')!;

@@ -12,6 +12,7 @@ import { LeaderboardService } from '../src/services/leaderboardService.js';
 import { AuthService } from '../src/services/authService.js';
 import { MetaApiClient } from '../src/workers/metaApiClient.js';
 import { invalidateCanonicalStatsCache } from '../src/services/canonicalStatsService.js';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 
 /** In-memory storage double that records writes. */
@@ -162,6 +163,7 @@ describe('Migrated identities through live cloud sync (stubbed MetaApi)', () => 
     { id: 'd2', type: 'DEAL_TYPE_SELL', entryType: 'DEAL_ENTRY_OUT', symbol: 'EURUSD', volume: 0.1, price: 1.101, time: new Date(now - 3600_000).toISOString(), positionId: 'p1', profit: 10 },
   ];
 
+  useMarketFixtures();
   beforeAll(async () => {
     // Apply the migration to the (test) storage with a run-unique marker, then reload the stores.
     await runLegacyIdentityMigration({ markerKey: `migrations/test-legacy-${now}-${Math.random()}.json` });

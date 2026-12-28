@@ -8,7 +8,6 @@ import { alertService } from '../src/services/alertService.js';
 const TOKEN = 'live_token_1234567890abcdef';
 const connectionStatus = new Map<string, string>();
 const calls: string[] = [];
-// Test storage persists across runs (os.tmpdir); use run-unique logins to avoid restored records
 const RUN = String(Date.now()).slice(-6);
 
 function stubMetaApi() {
@@ -16,7 +15,7 @@ function stubMetaApi() {
     const url = String(input);
     calls.push(`${init?.method || 'GET'} ${url}`);
     const m = url.match(/\/accounts\/(meta_h_\d+)(\/undeploy)?$/);
-    if (m && m[2]) return new Response('{}', { status: 204 });
+    if (m && m[2]) return new Response(null, { status: 204 });
     if (m) {
       return new Response(JSON.stringify({ state: 'DEPLOYED', connectionStatus: connectionStatus.get(m[1]) || 'CONNECTED' }), { status: 200 });
     }
@@ -91,7 +90,6 @@ describe('AccountHealthService — pause then remove policy', () => {
       id: 'tr_active_1', accountId: acc.id, ticket: 'x2', symbol: 'EURUSD', side: 'BUY', volume: 1,
       openPrice: 1.1, closePrice: 1.11, pnlPips: 100, pnlCurrency: 100, openTime: new Date().toISOString(), closeTime: new Date().toISOString(),
     } as never);
-    await new Promise(r => setTimeout(r, 10));
     const scored = leaderboard.getLeaderboard(100).find(e => e.userId === 'u_health_2')?.closedPips ?? 0;
     expect(scored).toBeGreaterThan(before);
   });

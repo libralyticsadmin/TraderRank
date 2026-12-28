@@ -1,8 +1,10 @@
+import { useMarketFixtures } from './marketFixtures.js';
 import { describe, it, expect } from 'vitest';
 import { AccountConnectorService } from '../src/connector/accountConnector.js';
 import { GatewayCredentials, ExnessNativeCredentials } from '../../shared/src/types.js';
 
 describe('AccountConnectorService - Connection & Routing Standard', () => {
+  useMarketFixtures();
   const connector = AccountConnectorService.getInstance();
 
   it('should validate and connect an XM MT5 Gateway account with investor password', async () => {

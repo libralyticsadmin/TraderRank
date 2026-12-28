@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import { AccountConnectorService } from '../src/connector/accountConnector.js';
 import { SecretsVault } from '../src/vault/secretsVault.js';
@@ -23,6 +24,7 @@ describe('Real Account Onboarding & Safety Verification Suite', () => {
   const connector = AccountConnectorService.getInstance();
   const vault = SecretsVault.getInstance();
 
+  useMarketFixtures();
   beforeAll(async () => {
     const instance = createServer();
     server = instance.server;
@@ -245,7 +247,7 @@ describe('Real Account Onboarding & Safety Verification Suite', () => {
         placeOrder: () => ({ orderId: 999 }),
       };
 
-      const protectedApi = ZeroWriteGuard.wrapReadOnly(targetApi, 'TestApiClient');
+      const protectedApi = ZeroWriteGuard.wrapReadOnly(targetApi);
       expect(protectedApi.fetchAccountInfo()).toEqual({ balance: 1000 });
       expect(() => (protectedApi as any).placeOrder()).toThrow(IllegalWriteOperationError);
     });
@@ -414,6 +416,8 @@ describe('Real Account Onboarding & Safety Verification Suite', () => {
           id: 'deal_dep_1',
           positionId: 'deal_dep_1',
           type: 'DEAL_TYPE_BALANCE',
+          commission: 0,
+          swap: 0,
           volume: 0,
           price: 0,
           profit: 5000.0, // Initial deposit
@@ -449,6 +453,8 @@ describe('Real Account Onboarding & Safety Verification Suite', () => {
           id: 'deal_with_1',
           positionId: 'deal_with_1',
           type: 'DEAL_TYPE_BALANCE',
+          commission: 0,
+          swap: 0,
           volume: 0,
           price: 0,
           profit: -1000.0, // Withdrawal
