@@ -1,5 +1,34 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
+import { LiveMarketFeedService } from '../src/market/liveMarketFeed.js';
 import { DailyIntelService } from '../src/market/dailyIntelService.js';
+
+function mockBid(symbol: 'EURUSD' | 'BTCUSD', bid: number) {
+  const timestamp = '2026-10-06T12:00:00Z';
+  const spread = symbol === 'EURUSD' ? 0.00012 : 12;
+  const status = vi.spyOn(LiveMarketFeedService.getInstance(), 'getStatus').mockReturnValue({
+    feedStatus: 'LIVE_NETWORK',
+    lastSyncAt: timestamp,
+    successfulSyncCount: 1,
+    quotes: { [symbol]: { symbol, bid, ask: bid + spread, spread, source: 'LIVE_API', timestamp } },
+  });
+  onTestFinished(() => { status.mockRestore(); });
+}
+
+function expectTargets(
+  output: ReturnType<DailyIntelService['generateCustomStrategy']>,
+  bid: number,
+  bias: 'STRONG_BULLISH' | 'STRONG_BEARISH',
+  risk: number,
+) {
+  expect(output.bias).toBe(bias);
+  const { currentPrice, stopLoss, takeProfit1, takeProfit2, takeProfit3 } = output.tacticalLevels;
+  expect(currentPrice).toBe(bid);
+  const step = bias === 'STRONG_BULLISH' ? risk : -risk;
+  expect(stopLoss).toBeCloseTo(bid - step, 5);
+  expect(takeProfit1).toBeCloseTo(bid + 3 * step, 5);
+  expect(takeProfit2).toBeCloseTo(bid + 5 * step, 5);
+  expect(takeProfit3).toBeCloseTo(bid + 7 * step, 5);
+}
 
 describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans', () => {
   const service = DailyIntelService.getInstance();
@@ -56,7 +85,11 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
     expect(output.checklist.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('should generate custom 15m intraday trend-following strategy on EURUSD with 1:3 RR', () => {
+  it.each([
+    { bid: 1.1325, bias: 'STRONG_BULLISH' },
+    { bid: 1.06884, bias: 'STRONG_BEARISH' },
+  ] as const)('should generate custom 15m intraday trend-following strategy on EURUSD with 1:3 RR ($bias)', ({ bid, bias }) => {
+    mockBid('EURUSD', bid);
     const output = service.generateCustomStrategy({
       symbol: 'EURUSD',
       timeframe: '15m',
@@ -69,17 +102,19 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
 
     expect(output.symbol).toBe('EURUSD');
     expect(output.timeframe).toBe('15m');
-    expect(output.tacticalLevels.riskRewardRatio).toContain('1:3');
+    expect(output.tacticalLevels.riskRewardRatio).toMatch(/^1:3\.0 /);
     expect(output.tradeQualification).toBeDefined();
     expect(output.tradeQualification.canEnter).toBe(true);
     expect(output.tradeQualification.targetRR).toBe('1:3');
-    expect(output.tacticalLevels.takeProfit1).toBeGreaterThan(output.tacticalLevels.stopLoss);
-    expect(output.tacticalLevels.takeProfit2).toBeGreaterThan(output.tacticalLevels.takeProfit1);
-    expect(output.tacticalLevels.takeProfit3).toBeGreaterThan(output.tacticalLevels.takeProfit2);
     expect(output.strategyNarrative.marketStructureContext).toContain('EMA');
+    expectTargets(output, bid, bias, 0.0025);
   });
 
-  it('should generate custom 4H swing strategy on BTCUSD with 1:7 RR', () => {
+  it.each([
+    { bid: 85000, bias: 'STRONG_BULLISH' },
+    { bid: 48273, bias: 'STRONG_BEARISH' },
+  ] as const)('should generate custom 4H swing strategy on BTCUSD with 1:7 RR ($bias)', ({ bid, bias }) => {
+    mockBid('BTCUSD', bid);
     const output = service.generateCustomStrategy({
       symbol: 'BTCUSD',
       timeframe: '4H',
@@ -92,10 +127,10 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
 
     expect(output.symbol).toBe('BTCUSD');
     expect(output.timeframe).toBe('4H');
-    expect(output.tacticalLevels.currentPrice).toBeGreaterThan(50000);
     expect(output.confluenceScore).toBeGreaterThanOrEqual(80);
     expect(output.tradeQualification.targetRR).toBe('1:7');
-    expect(output.tacticalLevels.riskRewardRatio).toContain('1:7');
+    expect(output.tacticalLevels.riskRewardRatio).toMatch(/^1:7\.0 /);
+    expectTargets(output, bid, bias, 1575);
   });
 
   it('should generate custom 1H strategy on MCL1! (Micro WTI Crude Oil) with 1:5 RR', () => {
