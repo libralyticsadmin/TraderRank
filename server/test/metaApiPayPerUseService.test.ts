@@ -28,12 +28,21 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     leverage: 500,
     vaultSecretRef: 'ref_meta_ppu1',
     metaApiAccountId: 'meta_ppu_1',
+    lastSyncedAt: '2026-12-01T00:00:00.000Z',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     ...overrides,
   });
 
   beforeEach(() => {
+    vi.stubEnv('METAAPI_WAKE_ON_LOGIN', undefined);
+    vi.stubEnv('METAAPI_MAX_ACCOUNTS_PER_USER', undefined);
+    vi.stubEnv('META_API_MARKET_DATA_ACCOUNT_ID', undefined);
+    vi.stubEnv('METAAPI_AUTO_WAKE_SUNDAY', undefined);
+    vi.stubEnv('METAAPI_PAY_PER_USE', undefined);
+    vi.stubEnv('METAAPI_WEEKEND_SLEEP', undefined);
+    vi.stubEnv('METAAPI_IDLE_SLEEP_HOURS', undefined);
+    vi.stubEnv('METAAPI_MAX_DEPLOYED_ACCOUNTS', undefined);
     service = MetaApiPayPerUseService.getInstance();
     service.reset();
     undeploySpy = vi.fn().mockResolvedValue(true);
@@ -49,6 +58,7 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     service.reset();
   });
@@ -118,15 +128,11 @@ describe('MetaApiPayPerUseService — Pay-Per-Use Eco-Sleep & On-Demand Wake', (
     expect(fxIdle.hibernated).toBe(true);
 
     // When explicitly opted in via METAAPI_AUTO_WAKE_SUNDAY=true -> auto-wakes on Sunday open
-    process.env.METAAPI_AUTO_WAKE_SUNDAY = 'true';
-    try {
-      const resSunOptIn = await service.evaluateAll(sunOpen);
-      expect(resSunOptIn.woken).toBe(1);
-      expect(deploySpy).toHaveBeenCalledWith('meta_fx');
-      expect(fxIdle.hibernated).toBe(false);
-    } finally {
-      delete process.env.METAAPI_AUTO_WAKE_SUNDAY;
-    }
+    vi.stubEnv('METAAPI_AUTO_WAKE_SUNDAY', 'true');
+    const resSunOptIn = await service.evaluateAll(sunOpen);
+    expect(resSunOptIn.woken).toBe(1);
+    expect(deploySpy).toHaveBeenCalledWith('meta_fx');
+    expect(fxIdle.hibernated).toBe(false);
   });
 
   it('wakes sleeping accounts on demand and prevents AccountHealthService from penalizing Eco-Sleep accounts', async () => {

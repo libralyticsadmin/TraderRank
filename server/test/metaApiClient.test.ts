@@ -1,13 +1,21 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MetaApiClient } from '../src/workers/metaApiClient.js';
 
 describe('MetaApiClient - MetaApi.cloud REST & Gateway Standard', () => {
+  beforeEach(() => { vi.stubEnv('META_API_TOKEN', ''); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   it('should initialize and report token presence status', () => {
     const clientNoToken = new MetaApiClient('');
     expect(clientNoToken.hasToken()).toBe(false);
 
     const clientWithToken = new MetaApiClient('test_token_1234567890abcdef');
     expect(clientWithToken.hasToken()).toBe(true);
+    vi.stubEnv('META_API_TOKEN', 'configured_test_token');
+    expect(new MetaApiClient().hasToken()).toBe(true);
   });
 
   it('should perform health check ping and measure latency', async () => {
@@ -15,6 +23,16 @@ describe('MetaApiClient - MetaApi.cloud REST & Gateway Standard', () => {
     const ping = await client.ping();
     expect(ping.ok).toBe(true);
     expect(ping.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('pings the configured gateway using the configured token', async () => {
+    const request = vi.fn(async () => Response.json([]));
+    vi.stubGlobal('fetch', request);
+    const ping = await new MetaApiClient('configured_test_token').ping();
+    expect(ping.ok).toBe(true);
+    expect(ping.error).toBeUndefined();
+    expect(request).toHaveBeenCalledWith(expect.stringContaining('/users/current/accounts?limit=1'),
+      expect.objectContaining({ headers: expect.objectContaining({ 'auth-token': 'configured_test_token' }) }));
   });
 
   it('should validate MT5 investor connection and return account snapshot', async () => {

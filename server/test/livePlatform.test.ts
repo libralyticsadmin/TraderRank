@@ -1,21 +1,25 @@
-import dotenv from 'dotenv';
-dotenv.config({ path: './.env' });
-
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { useMarketFixtures } from './marketFixtures.js';
+import { SecretsVault } from '../src/vault/secretsVault.js';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createServer } from '../src/api/server.js';
-import { MetaApiClient } from '../src/workers/metaApiClient.js';
 import WebSocket from 'ws';
 import type { Server } from 'http';
 
 describe('TraderRank Live Platform End-to-End Suite', () => {
   let server: Server;
-  const PORT = 4056;
-  const baseUrl = `http://localhost:${PORT}`;
+  useMarketFixtures();
+  let baseUrl: string;
+  const adminHeaders = { 'x-admin-key': 'test-admin-key' };
 
   beforeAll(async () => {
+    vi.stubEnv('ADMIN_API_KEY', adminHeaders['x-admin-key']);
+    vi.stubEnv('R2_ENDPOINT', '');
     const app = createServer();
     server = app.server;
-    await new Promise<void>((resolve) => server.listen(PORT, resolve));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+    baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
   afterAll(async () => {
@@ -44,15 +48,21 @@ describe('TraderRank Live Platform End-to-End Suite', () => {
     expect(data.broker).toBe('MetaApi.cloud');
     expect(data.ok).toBe(true);
     expect(typeof data.latencyMs).toBe('number');
-    expect(data.hasTokenConfigured).toBe(new MetaApiClient().hasToken());
+    expect(data.hasTokenConfigured).toBe(false);
+  });
+
+  it.each(['/api/brokers/metaapi/accounts', '/api/vault/audit'])('rejects unauthenticated reads of %s', async path => {
+    const res = await fetch(baseUrl + path);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: 'ADMIN_AUTH_REQUIRED' });
   });
 
   it('4. GET /api/brokers/metaapi/accounts should return cloud provisioned accounts list', async () => {
-    const res = await fetch(`${baseUrl}/api/brokers/metaapi/accounts`);
+    const res = await fetch(`${baseUrl}/api/brokers/metaapi/accounts`, { headers: adminHeaders });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(Array.isArray(data.accounts)).toBe(true);
+    expect(data.accounts).toEqual([]);
   }, 15000);
 
   it('5. GET /api/market/quotes should return institutional spreads and live currency quotes', async () => {
@@ -172,7 +182,7 @@ describe('TraderRank Live Platform End-to-End Suite', () => {
   });
 
   it('9. WebSocket Gateway /ws should stream leaderboard and live market quotes', async () => {
-    const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
+    const ws = new WebSocket(`${baseUrl.replace('http:', 'ws:')}/ws`);
 
     const received = await new Promise<{ connected: boolean; messageType: string | null }>((resolve) => {
       let connected = false;
@@ -201,16 +211,21 @@ describe('TraderRank Live Platform End-to-End Suite', () => {
     });
 
     expect(received.connected).toBe(true);
-    expect(received.messageType).toBeDefined();
+    expect(['LEADERBOARD_UPDATE', 'MARKET_QUOTES', 'DAILY_LEADERBOARD_UPDATE']).toContain(received.messageType);
   });
 
   it('10. GET /api/vault/audit should verify immutable secrets vault audit log trail', async () => {
-    const res = await fetch(`${baseUrl}/api/vault/audit`);
+    const vault = SecretsVault.getInstance();
+    await vault.getSecret('TestHarness', 'vault_sec_missing_1234');
+    const res = await fetch(`${baseUrl}/api/vault/audit`, { headers: adminHeaders });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);
     expect(data.length).toBeGreaterThan(0);
     expect(data[0]).toHaveProperty('callerService');
     expect(data[0]).toHaveProperty('timestamp');
+    expect(data).toContainEqual(expect.objectContaining({
+      callerService: 'TestHarness', action: 'READ', success: false, secretRef: 'vault_sec_***1234',
+    }));
   });
 });

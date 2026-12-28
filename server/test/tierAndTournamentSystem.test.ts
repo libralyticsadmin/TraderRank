@@ -10,12 +10,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { useMarketFixtures } from './marketFixtures.js';
 import { createServer } from '../src/api/server.js';
 import { TournamentService } from '../src/services/tournamentService.js';
 import { authService } from '../src/services/authService.js';
 import type { Server } from 'http';
 
 describe('Tiering System & Tournament Registration Readiness Suite', () => {
+  useMarketFixtures();
   let server: Server;
   let baseUrl = '';
   const tournamentService = TournamentService.getInstance();
@@ -190,8 +192,7 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
       expect(dailyData.standing.username).toBe('LondonScalper09');
     });
 
-    it('auto-activates tournament when 50 participants threshold is reached', () => {
-      // Register participants up to 50 in daily blitz
+    function registerDailyBlitzParticipants() {
       const tournId = 'tourney_daily_rush';
       for (let i = 1; i <= 50; i++) {
         tournamentService.joinTournament({
@@ -202,7 +203,11 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
           broker: 'XM',
         });
       }
+      return tournId;
+    }
 
+    it('auto-activates tournament when 50 participants threshold is reached', () => {
+      const tournId = registerDailyBlitzParticipants();
       const tourney = tournamentService.getTournamentById(tournId);
       expect(tourney).toBeDefined();
       expect(tourney!.participantCount).toBeGreaterThanOrEqual(50);
@@ -210,7 +215,7 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
     });
 
     it('filters tournament trades strictly by tournament window and computes real drawdown', () => {
-      const tournId = 'tourney_daily_rush'; // already ACTIVE from 50-participant test above
+      const tournId = registerDailyBlitzParticipants();
       const tourney = tournamentService.getTournamentById(tournId)!;
       const beforeStart = new Date(new Date(tourney.startDate).getTime() - 48 * 3600 * 1000).toISOString();
       const insideWindow = new Date(new Date(tourney.startDate).getTime() + 60_000).toISOString();
@@ -230,7 +235,9 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
             pnlCurrency: 100,
             openTime: beforeStart,
             closeTime: beforeStart,
-            broker: 'XM',
+            ticket: 'old_trade',
+            commission: 0,
+            swap: 0,
           },
           {
             id: 'window_trade',
@@ -244,7 +251,9 @@ describe('Tiering System & Tournament Registration Readiness Suite', () => {
             pnlCurrency: 50,
             openTime: insideWindow,
             closeTime: insideWindow,
-            broker: 'XM',
+            ticket: 'window_trade',
+            commission: 0,
+            swap: 0,
           },
         ],
         floatingPips: 10,

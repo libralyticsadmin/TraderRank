@@ -1,13 +1,18 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { AllTickAdapter } from '../src/market/alltickAdapter.js';
 
 describe('AllTick Real-Time Forex & Crypto Market Feed Adapter', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('should initialize with provided token or fallback to environment variable', () => {
+    vi.stubEnv('ALLTICK_API_TOKEN', '  fixture_token  ');
     const adapter1 = new AllTickAdapter('custom_token_123');
     expect(adapter1.getToken()).toBe('custom_token_123');
 
     const adapter2 = new AllTickAdapter();
-    expect(adapter2.getToken()).toBe(process.env.ALLTICK_API_TOKEN || '');
+    expect(adapter2.getToken()).toBe('fixture_token');
+    vi.stubEnv('ALLTICK_API_TOKEN', undefined);
+    expect(new AllTickAdapter().getToken()).toBe('');
   });
 
   it('should allow updating token dynamically', () => {

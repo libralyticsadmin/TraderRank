@@ -1,10 +1,11 @@
-import { describe, it, expect, onTestFinished, vi } from 'vitest';
+import { useMarketFixtures } from './marketFixtures.js';
+import { describe, it, expect, beforeAll, onTestFinished, vi } from 'vitest';
 import { LiveMarketFeedService } from '../src/market/liveMarketFeed.js';
 import { DailyIntelService } from '../src/market/dailyIntelService.js';
 
-function mockBid(symbol: 'EURUSD' | 'BTCUSD', bid: number) {
+function mockBid(symbol: 'EURUSD' | 'BTCUSD' | 'XAUUSD' | 'MCL1!' | 'ETHUSD', bid: number) {
   const timestamp = '2026-10-06T12:00:00Z';
-  const spread = symbol === 'EURUSD' ? 0.00012 : 12;
+  const spread = symbol === 'EURUSD' ? 0.00012 : symbol === 'BTCUSD' ? 12 : 0.02;
   const status = vi.spyOn(LiveMarketFeedService.getInstance(), 'getStatus').mockReturnValue({
     feedStatus: 'LIVE_NETWORK',
     lastSyncAt: timestamp,
@@ -31,9 +32,12 @@ function expectTargets(
 }
 
 describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans', () => {
-  const service = DailyIntelService.getInstance();
+  useMarketFixtures();
+  let service: DailyIntelService;
+  beforeAll(() => { service = DailyIntelService.getInstance(); });
 
   it('should generate a comprehensive daily market intelligence report', async () => {
+    mockBid('XAUUSD', 4123.45);
     const report = await service.getDailyReport('2026-10-06', true);
     expect(report).toBeDefined();
     expect(report.date).toBe('2026-10-06');
@@ -56,12 +60,14 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
     const goldAnalysis = report.assetAnalyses.find(a => a.symbol === 'XAUUSD');
     expect(goldAnalysis).toBeDefined();
     expect(goldAnalysis?.bias).toBe('STRONG_BULLISH');
-    expect(goldAnalysis?.currentPrice).toBeGreaterThan(3000);
+    expect(goldAnalysis?.currentPrice).toBe(4123.45);
+    expect(report.forexFactoryDigest.todayEvents.map(e => e.title)).toEqual(['Retail sales', 'Payrolls']);
     expect(goldAnalysis?.orderBlocks.demandZone.length).toBe(2);
     expect(goldAnalysis?.supportResistance.pivot).toBeGreaterThan(0);
   });
 
   it('should generate custom 1m scalping strategy on XAUUSD', () => {
+    mockBid('XAUUSD', 4123.45);
     const output = service.generateCustomStrategy({
       symbol: 'XAUUSD',
       timeframe: '1m',
@@ -134,6 +140,7 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
   });
 
   it('should generate custom 1H strategy on MCL1! (Micro WTI Crude Oil) with 1:5 RR', () => {
+    mockBid('MCL1!', 71.42);
     const output = service.generateCustomStrategy({
       symbol: 'MCL1!',
       timeframe: '1H',
@@ -146,8 +153,7 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
 
     expect(output.symbol).toBe('MCL1!');
     expect(output.timeframe).toBe('1H');
-    expect(output.tacticalLevels.currentPrice).toBeGreaterThan(50);
-    expect(output.tacticalLevels.currentPrice).toBeLessThan(120);
+    expectTargets(output, 71.42, 'STRONG_BEARISH', 1.43);
     expect(output.tacticalLevels.entryZone[0]).toBeLessThanOrEqual(output.tacticalLevels.entryZone[1]);
     expect(output.tacticalLevels.suggestedLotSize).toBeGreaterThan(0);
     expect(output.tradeQualification.targetRR).toBe('1:5');
@@ -155,6 +161,7 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
   });
 
   it('keeps ETHUSD 1W stopLoss positive and sanitizes invalid symbol & accountSize', () => {
+    mockBid('ETHUSD', 3500);
     const ethPlan = service.generateCustomStrategy({
       symbol: 'ETHUSD',
       timeframe: '1W',
@@ -166,8 +173,7 @@ describe('DailyIntelService - Daily Trading Intelligence & Custom Strategy Plans
     });
 
     expect(ethPlan.symbol).toBe('ETHUSD');
-    expect(ethPlan.tacticalLevels.currentPrice).toBeGreaterThan(1500);
-    expect(ethPlan.tacticalLevels.currentPrice).toBeLessThan(10000);
+    expectTargets(ethPlan, 3500, 'STRONG_BULLISH', 450);
     expect(ethPlan.tacticalLevels.stopLoss).toBeGreaterThan(0);
     expect(ethPlan.tacticalLevels.takeProfit1).toBeGreaterThan(ethPlan.tacticalLevels.currentPrice);
     expect(ethPlan.tacticalLevels.suggestedLotSize).toBeGreaterThanOrEqual(0.01);

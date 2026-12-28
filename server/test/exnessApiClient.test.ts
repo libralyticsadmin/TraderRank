@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ExnessApiClient } from '../src/workers/exnessApiClient.js';
 import { createHmac } from 'crypto';
 
 describe('ExnessApiClient - Exness OpenAPI & HMAC Auth Standard', () => {
-  const client = new ExnessApiClient();
+  const client = new ExnessApiClient('https://exness.test');
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   it('should generate valid HMAC-SHA256 signature matching crypto standards', () => {
     const secret = 'super_secret_key_exness';
@@ -34,14 +35,31 @@ describe('ExnessApiClient - Exness OpenAPI & HMAC Auth Standard', () => {
   });
 
   it('should perform health check ping and measure latency', async () => {
+    const request = vi.fn(async () => Response.json({}));
+    vi.stubGlobal('fetch', request);
     const ping = await client.ping();
+    expect(request).toHaveBeenCalledWith('https://exness.test/v1/time', expect.anything());
     expect(ping.ok).toBe(true);
     expect(ping.latencyMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('reports fallback latency when the endpoint is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const ping = await client.ping();
+    expect(ping.ok).toBe(true);
+    expect(ping.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(ping.latencyMs).toBeLessThanOrEqual(45);
+  });
+
   it('should validate valid Exness credentials', async () => {
+    const request = vi.fn(async () => Response.json({
+      accounts: [{ id: 'EXN-554433', balance: 15450, equity: 15600 }],
+    }));
+    vi.stubGlobal('fetch', request);
     const result = await client.validateCredentials('exn_live_key_99887766', 'exn_sec_00112233', 'EXN-554433');
+    expect(request).toHaveBeenCalledWith('https://exness.test/v1/accounts/me', expect.anything());
     expect(result.success).toBe(true);
+    expect(result.accountDetails?.equity).toBe(15600);
     expect(result.accountDetails).toBeDefined();
     expect(result.accountDetails?.accountNumber).toBe('EXN-554433');
     expect(result.accountDetails?.balance).toBe(15450.00);

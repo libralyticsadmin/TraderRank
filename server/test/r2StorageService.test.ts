@@ -1,21 +1,45 @@
-import { describe, it, expect } from 'vitest';
+import { S3Client } from '@aws-sdk/client-s3';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { R2StorageService } from '../src/services/r2StorageService.js';
 
 describe('Cloudflare R2 Storage Service', () => {
+  let storageRoot: string;
+
+  beforeEach(() => {
+    storageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'traderrank-r2-'));
+    vi.spyOn(os, 'tmpdir').mockReturnValue(storageRoot);
+    vi.stubEnv('R2_ACCESS_KEY_ID', 'test_key');
+    vi.stubEnv('R2_SECRET_ACCESS_KEY', 'test_secret');
+    vi.stubEnv('R2_ENDPOINT', 'https://r2.test');
+    vi.stubEnv('R2_BUCKET_NAME', undefined);
+    vi.spyOn(S3Client.prototype, 'send').mockRejectedValue(new Error('R2 unavailable'));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    fs.rmSync(storageRoot, { recursive: true, force: true });
+  });
+
   it('initializes with default credentials and marks configured', () => {
-    process.env.R2_ACCESS_KEY_ID = 'test_key';
-    process.env.R2_SECRET_ACCESS_KEY = 'test_secret';
-    process.env.R2_ACCOUNT_ID = 'test_account';
-    process.env.R2_ENDPOINT = 'https://test_account.r2.cloudflarestorage.com';
     const service = new R2StorageService();
     expect(service.isConfigured()).toBe(true);
     expect(service.getBucketName()).toBe('traderrank-data');
+    vi.stubEnv('R2_BUCKET_NAME', 'fixture-bucket');
+    expect(new R2StorageService().getBucketName()).toBe('fixture-bucket');
   });
 
-  it('uploads JSON and falls back safely to in-memory store if remote bucket is pending', async () => {
+  it('reports cloud storage and the remote ETag on successful upload', async () => {
+    vi.mocked(S3Client.prototype.send).mockImplementationOnce(async () => ({ ETag: 'fixture-etag' }));
+    const result = await new R2StorageService().uploadJson('test/cloud.json', { ok: true });
+    expect(result).toMatchObject({ storage: 'R2_CLOUD', etag: 'fixture-etag' });
+  });
+
+  it('persists JSON locally if the remote bucket is unavailable', async () => {
     const service = new R2StorageService();
     const testPayload = {
       tournament: 'weekly_sprint_01',
@@ -25,7 +49,7 @@ describe('Cloudflare R2 Storage Service', () => {
     const uploadRes = await service.uploadJson('test/test_snapshot.json', testPayload);
     expect(uploadRes.key).toBe('test/test_snapshot.json');
     expect(uploadRes.sizeBytes).toBeGreaterThan(0);
-    expect(['R2_CLOUD', 'LOCAL_FALLBACK']).toContain(uploadRes.storage);
+    expect(uploadRes.storage).toBe('LOCAL_FALLBACK');
 
     const retrieved = await service.getJson<typeof testPayload>('test/test_snapshot.json');
     expect(retrieved).not.toBeNull();
@@ -108,30 +132,23 @@ describe('Cloudflare R2 Storage Service', () => {
     }
   });
 
-  it('opens circuit breaker after R2 failure so subsequent auth/storage operations fail over in <50ms', async () => {
-    const service = new R2StorageService({
-      endpoint: 'https://192.0.2.1',
-      accessKeyId: 'test_key',
-      secretAccessKey: 'test_secret',
-      bucketName: 'traderrank-data',
-    });
-    // Stub S3 client to reject immediately (simulating aborted/timeout R2 call)
-    (service as any).client = {
-      send: async () => {
-        throw new Error('The operation was aborted due to timeout');
-      },
-    };
-
+  it('skips remote reads and writes during the circuit cooldown and retries after 30 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const service = new R2StorageService();
     const res1 = await service.uploadJson('test/circuit_probe.json', { ok: true });
     expect(res1.storage).toBe('LOCAL_FALLBACK');
 
-    const start = Date.now();
+    expect(S3Client.prototype.send).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 29_999);
     const res2 = await service.uploadJson('test/circuit_probe_2.json', { ok: true });
     const readBack = await service.getJson<{ ok: boolean }>('test/circuit_probe_2.json');
-    const elapsed = Date.now() - start;
+
 
     expect(res2.storage).toBe('LOCAL_FALLBACK');
     expect(readBack).toEqual({ ok: true });
-    expect(elapsed).toBeLessThan(100);
+    expect(S3Client.prototype.send).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 1);
+    await service.uploadJson('test/retry.json', { ok: true });
+    expect(S3Client.prototype.send).toHaveBeenCalledTimes(2);
   });
 });
