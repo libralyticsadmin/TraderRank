@@ -17,9 +17,6 @@ jobs:
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,13 +26,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - run: npm run typecheck:tests
+      - run: npm --prefix server ci
+      - run: npm --prefix server run build
+      - run: npm --prefix server run typecheck:tests
       - name: Test default order and five reproducible shuffles
         shell: bash
         run: |
-          mkdir -p test-results
+          mkdir -p server/test-results
           result=0
           for seed in default 1 42 127 3429 90210; do
             echo "::group::Vitest order $seed"
@@ -43,7 +40,7 @@ jobs:
             if [[ "$seed" != default ]]; then
               args+=(--sequence.shuffle --sequence.seed="$seed")
             fi
-            npm test -- "${args[@]}" --reporter=default --reporter=junit \
+            npm --prefix server test -- "${args[@]}" --reporter=default --reporter=junit \
               --outputFile.junit="test-results/$seed.xml" || result=1
             echo "::endgroup::"
           done
