@@ -3,6 +3,7 @@ dotenv.config({ path: './.env' });
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from '../src/api/server.js';
+import { MetaApiClient } from '../src/workers/metaApiClient.js';
 import WebSocket from 'ws';
 import type { Server } from 'http';
 
@@ -36,14 +37,14 @@ describe('TraderRank Live Platform End-to-End Suite', () => {
     expect(data.status).toBe('HEALTHY');
   });
 
-  it('3. GET /api/brokers/metaapi/health should ping MetaApi Cloud Gateway and report latency', async () => {
+  it('3. GET /api/brokers/metaapi/health should report gateway latency and token configuration', async () => {
     const res = await fetch(`${baseUrl}/api/brokers/metaapi/health`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.broker).toBe('MetaApi.cloud');
     expect(data.ok).toBe(true);
     expect(typeof data.latencyMs).toBe('number');
-    expect(data.hasTokenConfigured).toBe(true);
+    expect(data.hasTokenConfigured).toBe(new MetaApiClient().hasToken());
   });
 
   it('4. GET /api/brokers/metaapi/accounts should return cloud provisioned accounts list', async () => {

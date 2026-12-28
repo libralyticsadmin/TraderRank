@@ -15,6 +15,14 @@ describe('Piece 2: Multi-Broker Directory & Investor Authentication', () => {
     expect(directory.resolveBroker('UnknownFx-Server')).toBe('OTHER');
   });
 
+  it('resolves Lirunex live servers for both platforms', () => {
+    const servers = directory.getSupportedServers('Lirunex');
+    for (const [platform, serverName] of [['MT4', 'LirunexLimited-Live'], ['MT5', 'LirunexLimited-Live-MT5']]) {
+      expect(directory.resolveBroker(serverName)).toBe('Lirunex');
+      expect(servers).toContainEqual(expect.objectContaining({ platform, serverName, isDemo: false }));
+    }
+  });
+
   it('provides official website links including IC Markets referral URL', () => {
     expect(directory.getBrokerWebsite('IC_MARKETS')).toBe('https://www.ic.com/en/?camp=57406');
     expect(directory.getBrokerWebsite('Exness')).toBe('https://www.exness.com');

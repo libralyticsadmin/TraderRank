@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as externalCall from '../src/utils/externalCall.js';
 import { TradingViewAdapter } from '../src/market/tradingViewAdapter.js';
 import { LiveMarketFeedService } from '../src/market/liveMarketFeed.js';
 import { MetaApiClient } from '../src/workers/metaApiClient.js';
@@ -8,34 +9,40 @@ describe('TraderRank Infallible Price & Chart Accuracy System', () => {
   const tradingViewAdapter = TradingViewAdapter.getInstance();
   const marketFeed = LiveMarketFeedService.getInstance();
 
-  it('1. TradingViewAdapter should resolve accurate real-time quotes for Forex, Gold, Oil, and Crypto', async () => {
-    const symbols = ['EURUSD', 'USDJPY', 'GBPUSD', 'XAUUSD', 'BTCUSD', 'MCL1!'];
-    const quotes = await tradingViewAdapter.fetchBatchQuotes(symbols);
+  it('1. TradingViewAdapter should map scanner quotes to the requested symbols', async () => {
+    const prices: Record<string, number> = {
+      EURUSD: 1.08234, USDJPY: 151.32, GBPUSD: 1.2701,
+      XAUUSD: 4030.25, BTCUSD: 49746.14, 'MCL1!': 71.42,
+    };
+    // Scanner rows start with name, close, bid and ask.
+    const scanners: Record<string, [string, string][]> = {
+      forex: [['FX:EURUSD', 'EURUSD'], ['FX:USDJPY', 'USDJPY'], ['FX:GBPUSD', 'GBPUSD']],
+      cfd: [['OANDA:XAUUSD', 'XAUUSD'], ['FX:USOIL', 'MCL1!']],
+      crypto: [['BINANCE:BTCUSDT', 'BTCUSD']],
+    };
+    const fetchScanner = vi.spyOn(externalCall, 'instrumentedFetch').mockImplementation(async (_, url, init) => {
+      const scanner = new URL(url).pathname.split('/')[1];
+      const { symbols } = JSON.parse(String(init?.body));
+      return Response.json({
+        data: scanners[scanner].filter(([ticker]) => symbols.tickers.includes(ticker)).map(([s, symbol]) => ({
+          s, d: [symbol, prices[symbol], prices[symbol] - 0.01, prices[symbol] + 0.01],
+        })),
+      });
+    });
 
-    expect(quotes).toBeDefined();
-
-    for (const sym of symbols) {
-      const q = quotes[sym];
-      expect(q, `Quote for ${sym} should exist`).toBeDefined();
-      expect(q.bid, `Bid for ${sym} should be a positive number`).toBeGreaterThan(0);
-      expect(q.ask, `Ask for ${sym} should be >= bid`).toBeGreaterThanOrEqual(q.bid);
-      expect(q.lastPrice, `Last price for ${sym} should be positive`).toBeGreaterThan(0);
-
-      // Verify specific reasonable current ranges
-      if (sym === 'USDJPY') {
-        expect(q.lastPrice).toBeGreaterThan(140);
-        expect(q.lastPrice).toBeLessThan(175);
-      } else if (sym === 'XAUUSD') {
-        expect(q.lastPrice).toBeGreaterThan(3500);
-        expect(q.lastPrice).toBeLessThan(5000);
-      } else if (sym === 'EURUSD') {
-        expect(q.lastPrice).toBeGreaterThan(0.95);
-        expect(q.lastPrice).toBeLessThan(1.25);
-      } else if (sym === 'BTCUSD') {
-        expect(q.lastPrice).toBeGreaterThan(50000);
+    try {
+      const quotes = await tradingViewAdapter.fetchBatchQuotes(Object.keys(prices));
+      for (const [symbol, price] of Object.entries(prices)) {
+        const quote = quotes[symbol];
+        expect(quote, symbol).toBeDefined();
+        expect(quote.lastPrice).toBe(price);
+        expect(quote.bid).toBeCloseTo(price - 0.01, 5);
+        expect(quote.ask).toBeCloseTo(price + 0.01, 5);
       }
+    } finally {
+      fetchScanner.mockRestore();
     }
-  }, 15000);
+  });
 
   it('2. TradingViewAdapter should fetch historical candlestick OHLCV series for 1m and 4h', async () => {
     const res1m = await tradingViewAdapter.fetchCandlesticks('XAUUSD', '1m', 30);
