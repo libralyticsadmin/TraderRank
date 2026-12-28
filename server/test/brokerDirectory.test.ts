@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { lirunexServers, selectLirunexServer } from '../../shared/src/config/lirunexServers.js';
 import { BrokerDirectory } from '../src/connector/brokerDirectory.js';
 
 describe('Piece 2: Multi-Broker Directory & Investor Authentication', () => {
@@ -15,12 +16,36 @@ describe('Piece 2: Multi-Broker Directory & Investor Authentication', () => {
     expect(directory.resolveBroker('UnknownFx-Server')).toBe('OTHER');
   });
 
-  it('resolves Lirunex live servers for both platforms', () => {
+  it('keeps every Lirunex wizard preset aligned with the directory', () => {
+    expect(lirunexServers).toEqual({
+      MT4: ['LirunexLimited-Live', 'LirunexLimited-Live2'],
+      MT5: ['LirunexLimited-Live-MT5', 'LirunexLimited-Live-MT5-2', 'LirunexLimited-Live2', 'LirunexLimited-Demo'],
+    });
     const servers = directory.getSupportedServers('Lirunex');
-    for (const [platform, serverName] of [['MT4', 'LirunexLimited-Live'], ['MT5', 'LirunexLimited-Live-MT5']]) {
-      expect(directory.resolveBroker(serverName)).toBe('Lirunex');
-      expect(servers).toContainEqual(expect.objectContaining({ platform, serverName, isDemo: false }));
+    for (const platform of ['MT4', 'MT5'] as const) {
+      const profiles = servers.filter(s => s.platform === platform);
+      expect(profiles.map(s => s.serverName)).toEqual(lirunexServers[platform]);
+      for (const { serverName, isDemo } of profiles) {
+        expect(directory.resolveBroker(serverName)).toBe('Lirunex');
+        expect(isDemo).toBe(serverName === 'LirunexLimited-Demo');
+      }
     }
+  });
+
+  it('uses platform defaults on reselection and preserves compatible presets on switch', () => {
+    expect(selectLirunexServer('MT4')).toBe('LirunexLimited-Live');
+    expect(selectLirunexServer('MT5')).toBe('LirunexLimited-Live-MT5');
+    expect(selectLirunexServer('MT4', 'LirunexLimited-Demo')).toBe('LirunexLimited-Live');
+    expect(selectLirunexServer('MT5', 'LirunexLimited-Live')).toBe('LirunexLimited-Live-MT5');
+    expect(selectLirunexServer('MT4', 'LirunexLimited-Live2')).toBe('LirunexLimited-Live2');
+  });
+
+  it.each(['MT4', 'MT5'] as const)('matches the %s Live2 profile during validation', async platform => {
+    const result = await directory.validateInvestorCredentials({
+      login: '8829104', investorPassword: 'ValidReadOnlyPass123', serverName: 'LirunexLimited-Live2', platform,
+    });
+    expect(result.valid).toBe(true);
+    expect(result.serverProfile).toMatchObject({ broker: 'Lirunex', platform, isDemo: false });
   });
 
   it('provides official website links including IC Markets referral URL', () => {

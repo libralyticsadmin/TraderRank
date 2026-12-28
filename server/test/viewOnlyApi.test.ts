@@ -30,6 +30,15 @@ describe('View-Only MetaTrader API & Zero-Write Security Integration', () => {
     expect(data.servers.length).toBeGreaterThanOrEqual(10);
   });
 
+  it.each(['LIRUNEX', 'Lirunex'])('returns the complete server list for %s', async broker => {
+    const res = await fetch(`${baseUrl}/api/brokers/servers?broker=${broker}`);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.supportedBrokers).toContain('LIRUNEX');
+    expect(data.servers).toHaveLength(6);
+    for (const server of data.servers) expect(server.broker).toBe('Lirunex');
+  });
+
   it('GET /api/brokers/servers?broker=EXNESS filters servers for Exness', async () => {
     const res = await fetch(`${baseUrl}/api/brokers/servers?broker=EXNESS`);
     expect(res.status).toBe(200);

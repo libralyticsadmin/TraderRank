@@ -6,6 +6,7 @@
 
 import { isSimulatedDataAllowed } from '../core/dataPolicy.js';
 
+import { lirunexServers } from '../../../shared/src/config/lirunexServers.js';
 import { Broker, Platform } from '../../../shared/src/types.js';
 
 export interface BrokerServerProfile {
@@ -77,11 +78,11 @@ export class BrokerDirectory {
     { broker: 'Vanguard', serverName: 'Vanguard-Demo', platform: 'MT5', isDemo: true },
 
     // Lirunex MT5 / MT4
-    { broker: 'Lirunex', serverName: 'LirunexLimited-Live-MT5', platform: 'MT5', isDemo: false },
-    { broker: 'Lirunex', serverName: 'LirunexLimited-Live-MT5-2', platform: 'MT5', isDemo: false },
-    { broker: 'Lirunex', serverName: 'LirunexLimited-Live2', platform: 'MT5', isDemo: false },
-    { broker: 'Lirunex', serverName: 'LirunexLimited-Live', platform: 'MT4', isDemo: false },
-    { broker: 'Lirunex', serverName: 'LirunexLimited-Demo', platform: 'MT5', isDemo: true },
+    ...(['MT5', 'MT4'] as const).flatMap(platform =>
+      lirunexServers[platform].map((serverName): BrokerServerProfile => ({
+        broker: 'Lirunex', serverName, platform, isDemo: serverName.endsWith('-Demo'),
+      }))
+    ),
 
     // Axiory MT5 / MT4
     { broker: 'Axiory', serverName: 'Axiory-Live', platform: 'MT5', isDemo: false },
@@ -245,7 +246,7 @@ export class BrokerDirectory {
     const sLower = serverName.toLowerCase();
     const isJpyAccount = broker === 'XMTrading' || sLower.includes('xmtrading') || sLower.includes('japan') || sLower.includes('jpy');
     const matchedProfile = this.serverProfiles.find(
-      p => p.serverName.toLowerCase() === serverName.toLowerCase()
+      p => p.platform === platform && p.serverName.toLowerCase() === sLower
     ) || {
       broker,
       serverName,

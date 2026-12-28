@@ -1,8 +1,8 @@
+import { lirunexServers, selectLirunexServer } from '../../../shared/src/config/lirunexServers.ts';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Broker,
   IntegrationType,
-  Platform,
   GatewayCredentials,
   ExnessNativeCredentials,
   ValidationResult,
@@ -162,7 +162,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedBroker, setSelectedBroker] = useState<Broker>('IC_MARKETS');
   const [selectedPath, setSelectedPath] = useState<IntegrationType>('mt_gateway');
-  const [platform, setPlatform] = useState<Platform>('MT5');
+  const [platform, setPlatform] = useState<'MT4' | 'MT5'>('MT5');
 
   // Form states - Gateway
   const [serverName, setServerName] = useState('ICMarketsSC-Live01');
@@ -223,7 +223,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
     else if (broker === 'Axiory') setServerName('Axiory-Live 01');
     else if (broker === 'Vantage') setServerName('VantageFX-Live 2');
     else if (broker === 'Vanguard') setServerName('Vanguard-MT5');
-    else if (broker === 'Lirunex') setServerName('LirunexLimited-Live-MT5');
+    else if (broker === 'Lirunex') setServerName(selectLirunexServer(platform));
     else if (broker === 'OTHER') setServerName('');
     setStep(3);
   };
@@ -245,7 +245,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
       ? ({
           type: 'mt_gateway',
           broker: selectedBroker,
-          platform: platform as 'MT4' | 'MT5',
+          platform,
           serverName: cleanServer,
           login: cleanLogin,
           investorPassword: cleanPassword,
@@ -420,7 +420,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
       ? ({
           type: 'mt_gateway',
           broker: selectedBroker,
-          platform: platform as 'MT4' | 'MT5',
+          platform,
           serverName: cleanServer,
           login: cleanLogin,
           investorPassword: cleanPassword,
@@ -775,7 +775,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                       className="form-input"
                       value={platform}
                       onChange={e => {
-                        const newPlatform = e.target.value as Platform;
+                        const newPlatform = e.target.value as 'MT4' | 'MT5';
                         setPlatform(newPlatform);
                         if (selectedBroker === 'XM') {
                           if (newPlatform === 'MT5' && /real/i.test(serverName)) {
@@ -802,11 +802,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                             setServerName('ICMarkets-Live 01');
                           }
                         } else if (selectedBroker === 'Lirunex') {
-                          if (newPlatform === 'MT5' && !/mt5/i.test(serverName)) {
-                            setServerName('LirunexLimited-Live-MT5');
-                          } else if (newPlatform === 'MT4' && /mt5/i.test(serverName)) {
-                            setServerName('LirunexLimited-Live');
-                          }
+                          setServerName(selectLirunexServer(newPlatform, serverName));
                         }
                       }}
                     >
@@ -950,10 +946,7 @@ export const ConnectionWizard: React.FC<ConnectionWizardProps> = ({ onClose, onS
                       MT5: ['Vanguard-MT5', 'Vanguard-Live'],
                       MT4: ['Vanguard-Live', 'Vanguard-Demo'],
                     },
-                    Lirunex: {
-                      MT5: ['LirunexLimited-Live-MT5', 'LirunexLimited-Live-MT5-2', 'LirunexLimited-Live2', 'LirunexLimited-Demo'],
-                      MT4: ['LirunexLimited-Live', 'LirunexLimited-Live2', 'LirunexLimited-Demo'],
-                    },
+                    Lirunex: lirunexServers,
                   };
 
                   const brokerMap = categorizedPresets[selectedBroker];

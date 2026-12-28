@@ -269,7 +269,7 @@ export class MetaApiClient {
     platform: 'MT4' | 'MT5' = 'MT5'
   ): Promise<{ id: string; isNew: boolean; state: string }> {
     const normalizedServer = normalizeServerName(server);
-    const dedupeKey = `${String(login || '').trim()}@${normalizedServer.toLowerCase()}`;
+    const dedupeKey = `${platform}:${String(login || '').trim()}@${normalizedServer.toLowerCase()}`;
     const existingFlight = this.provisioningInFlight.get(dedupeKey);
     if (existingFlight) {
       return existingFlight;
@@ -297,9 +297,15 @@ export class MetaApiClient {
     const existing = await this.listProvisionedAccountsStrict(false);
     const targetLogin = String(login || '').trim();
     const targetServer = String(server || '').trim().toLowerCase();
-    const found = existing.find(
+    const matches = existing.filter(
       a => String(a.login || '').trim() === targetLogin && String(a.server || '').trim().toLowerCase() === targetServer
     );
+    // A server name such as LirunexLimited-Live2 can exist on both platforms.
+    const found = matches.find(a => a.platform?.toUpperCase() === platform)
+      ?? matches.find(a => !a.platform);
+    if (!found && matches.length) {
+      throw new Error('Existing MetaApi account uses a different platform. Verify MT4/MT5 before connecting.');
+    }
     if (found) {
       if (found.connectionStatus === 'CONNECTED') {
         // Healthy connected account: update credentials non-destructively

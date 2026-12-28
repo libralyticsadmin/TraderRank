@@ -1488,7 +1488,9 @@ export function createServer() {
   // 4c. Supported MT4/MT5 Broker Servers Directory
   app.get('/api/brokers/servers', (req: Request, res: Response) => {
     const broker = req.query.broker as Broker | undefined;
-    const servers = brokerDir.getSupportedServers(broker);
+    const servers = brokerDir.getSupportedServers(
+      typeof broker === 'string' && broker.toUpperCase() === 'LIRUNEX' ? 'Lirunex' : broker
+    );
     res.json({
       supportedBrokers: ['IC_MARKETS', 'EXNESS', 'XM', 'AXIORY', 'VANTAGE', 'LIRUNEX'],
       totalServers: servers.length,

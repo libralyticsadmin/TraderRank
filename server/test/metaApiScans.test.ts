@@ -19,6 +19,29 @@ describe('MetaApi account list — cached, single-flight, strict on failure', ()
     expect(calls.filter(c => c.startsWith('GET') && c.endsWith('/users/current/accounts'))).toHaveLength(1);
   });
 
+  it('keeps concurrent Live2 lookups separate by platform', async () => {
+    const server = 'LirunexLimited-Live2';
+    const accounts = ['mt5', 'mt4'].map(platform => ({
+      _id: platform, platform, login: '111111', server, state: 'DEPLOYED', connectionStatus: 'CONNECTED',
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(accounts)));
+    const client = new MetaApiClient(TOKEN);
+    const results = await Promise.all([
+      client.createOrGetAccount(server, '111111', 'pw', 'MT4'),
+      client.createOrGetAccount(server, '111111', 'pw', 'MT5'),
+    ]);
+    expect(results.map(r => r.id)).toEqual(['mt4', 'mt5']);
+  });
+
+  it('does not update or provision an account on a platform conflict', async () => {
+    const server = 'LirunexLimited-Live2';
+    const fetchMock = vi.fn(async () => Response.json([{ _id: 'a', platform: 'mt5', login: '111111', server }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new MetaApiClient(TOKEN);
+    await expect(client.createOrGetAccount(server, '111111', 'pw', 'MT4')).rejects.toThrow(/different platform/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('never creates a (paid) account when the list call fails', async () => {
     const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (u: string, init?: RequestInit) => {
