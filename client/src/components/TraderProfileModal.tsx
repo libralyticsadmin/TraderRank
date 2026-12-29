@@ -47,6 +47,7 @@ export interface TraderProfileData {
   avgHoldingTime: string;
   verifiedSince: string;
   isFollowing?: boolean;
+  isCentAccount?: boolean;
   brokers?: Broker[];
   telegramHandle?: string;
   discordHandle?: string;
@@ -237,6 +238,7 @@ export const TraderProfileModal: React.FC<TraderProfileModalProps> = ({ trader, 
   const [connectedBrokers, setConnectedBrokers] = useState<string[]>([]);
   const [liveAccountBalance, setLiveAccountBalance] = useState<number | null>(null);
   const [liveCurrency, setLiveCurrency] = useState<string | null>(null);
+  const [liveIsCentAccount, setLiveIsCentAccount] = useState<boolean>(Boolean(trader.isCentAccount));
   const [liveServerName, setLiveServerName] = useState<string | null>(null);
   const [liveHolderName, setLiveHolderName] = useState<string | null>(null);
   const [liveAccountNumber, setLiveAccountNumber] = useState<string | null>(null);
@@ -519,6 +521,9 @@ export const TraderProfileModal: React.FC<TraderProfileModalProps> = ({ trader, 
           }
           if (matched.currency) {
             setLiveCurrency(String(matched.currency).toUpperCase());
+          }
+          if (matched.isCentAccount) {
+            setLiveIsCentAccount(true);
           }
         }
       })
@@ -1351,6 +1356,26 @@ export const TraderProfileModal: React.FC<TraderProfileModalProps> = ({ trader, 
                         <ShieldCheck size={12} /> {effectiveBroker} {copy.mt5VerifiedBadge}
                         {liveServerName ? ` (${liveServerName})` : ''}
                       </span>
+                      {(liveIsCentAccount || trader.isCentAccount || getTraderStats({ userId: trader.userId, username: trader.username })?.isCentAccount) && (
+                        <span
+                          title="Cent Account — balances & profits normalized ÷100 to real USD"
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 800,
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            background: 'rgba(245, 158, 11, 0.16)',
+                            color: '#fbbf24',
+                            border: '1px solid rgba(245, 158, 11, 0.4)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            letterSpacing: '0.2px',
+                          }}
+                        >
+                          CENT (÷100)
+                        </span>
+                      )}
                       {trader.instagramHandle && (
                         <a
                           href={`https://instagram.com/${trader.instagramHandle.replace(/^@/, '')}`}

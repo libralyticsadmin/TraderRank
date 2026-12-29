@@ -96,6 +96,7 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
               avatarUrl: identity.avatarUrl || d.avatarUrl,
               broker: primaryBroker,
               currency: accCurrency,
+              isCentAccount: Boolean(real?.isCentAccount || (d as any).isCentAccount),
               avatarSymbol: d.avatarSymbol,
               winningPips: pips,
               profitAmount: profitNative,
@@ -169,6 +170,7 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
               stale: e.stale === true,
               broker: primaryBroker,
               currency: accCurrency,
+              isCentAccount: Boolean(real?.isCentAccount || e.isCentAccount),
               avatarSymbol: e.avatarSymbol,
               winningPips: netPips,
               profitAmount: profitNative,
@@ -506,7 +508,27 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
                     <Award size={16} />
                     #{trader.displayRank} {badgeTitle}
                   </div>
-                  <BrokerSymbol broker={trader.broker} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {trader.isCentAccount && (
+                      <span
+                        title="Cent Account — balances & profits normalized ÷100 to real USD"
+                        style={{
+                          fontSize: '9.5px',
+                          fontWeight: 800,
+                          color: '#fbbf24',
+                          background: 'rgba(245, 158, 11, 0.14)',
+                          border: '1px solid rgba(245, 158, 11, 0.38)',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          letterSpacing: '0.3px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        CENT
+                      </span>
+                    )}
+                    <BrokerSymbol broker={trader.broker} />
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '16px' }}>
@@ -763,6 +785,24 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({
                           </span>
                         )}
                         <BrokerSymbol broker={trader.broker} />
+                        {trader.isCentAccount && (
+                          <span
+                            title="Cent Account — balances & profits normalized ÷100 to real USD"
+                            style={{
+                              fontSize: '9.5px',
+                              fontWeight: 800,
+                              color: '#fbbf24',
+                              background: 'rgba(245, 158, 11, 0.14)',
+                              border: '1px solid rgba(245, 158, 11, 0.38)',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              letterSpacing: '0.3px',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            CENT
+                          </span>
+                        )}
                         {(trader as { stale?: boolean }).stale && (
                           <span
                             title="Broker connection lost. Rank is frozen until the account reconnects."

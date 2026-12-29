@@ -25,6 +25,7 @@ interface TraderAggregate {
   avatarUrl?: string;
   avatarSymbol: string; // Symbolic representation (no emojis)
   currency?: string; // Account currency ('USD', 'JPY')
+  isCentAccount?: boolean; // True when broker reports Cent units (USC/USDC/EURC) normalized ÷100
   brokers: Set<Broker>;
   accounts: Set<string>;
   processedTradeIds: Set<string>;
@@ -87,7 +88,8 @@ export class LeaderboardService {
     profileName?: string,
     accountNumber?: string,
     avatarUrl?: string,
-    currency?: string
+    currency?: string,
+    isCentAccount?: boolean
   ): void {
     const today = this.getTodayUTC();
     this.accountToUser.set(accountId, userId);
@@ -117,6 +119,7 @@ export class LeaderboardService {
         avatarUrl,
         avatarSymbol: 'user',
         currency: resolvedCurrency,
+        isCentAccount: isCentAccount === true ? true : undefined,
         brokers: new Set([broker]),
         accounts: new Set([accountId]),
         processedTradeIds: new Set(),
@@ -153,6 +156,9 @@ export class LeaderboardService {
       }
       if (resolvedCurrency) {
         trader.currency = resolvedCurrency;
+      }
+      if (isCentAccount !== undefined) {
+        trader.isCentAccount = isCentAccount ? true : undefined;
       }
       trader.brokers.add(broker);
       trader.accounts.add(accountId);
@@ -412,6 +418,7 @@ export class LeaderboardService {
         avatarUrl: t.avatarUrl,
         avatarSymbol: t.avatarSymbol,
         currency: resolvedCurrency,
+        isCentAccount: t.isCentAccount ? true : undefined,
         accountCount: t.accounts.size,
         brokers: resolvedBrokers,
         closedPips: t.closedPips,
@@ -475,6 +482,7 @@ export class LeaderboardService {
         avatarUrl: t.avatarUrl,
         avatarSymbol: t.avatarSymbol,
         currency: resolvedCurrency,
+        isCentAccount: t.isCentAccount ? true : undefined,
         brokers: resolvedBrokers,
         accountCount: t.accounts.size,
         dailyClosedPips: t.dailyClosedPips,

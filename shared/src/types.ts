@@ -158,6 +158,7 @@ export interface LeaderboardEntry {
   avatarUrl?: string;
   avatarSymbol?: string; // Symbolic identifier instead of emoji
   currency?: string; // Account currency (e.g. 'USD', 'JPY')
+  isCentAccount?: boolean; // True when broker reports Cent units (USC/USDC/EURC) normalized ÷100
   accountCount: number;
   brokers: Broker[];
   closedPips: number; // Pips from settled trades
@@ -209,6 +210,7 @@ export interface CanonicalTraderStats {
   broker: Broker;
   brokers: Broker[];
   currency: 'JPY' | 'USD' | string;
+  isCentAccount?: boolean;
   avatarUrl?: string;
   avatarSymbol: string;
   accountCount: number;
@@ -251,6 +253,7 @@ export interface DailyTraderStats {
   avatarUrl?: string;
   avatarSymbol: string;
   currency?: string;
+  isCentAccount?: boolean;
   brokers: Broker[];
   accountCount: number;
   dailyClosedPips: number;
@@ -368,6 +371,7 @@ export interface TournamentStanding {
   username: string;
   avatarSymbol: string;
   currency?: string;
+  isCentAccount?: boolean;
   brokers: Broker[];
   netPips: number;
   closedPips: number;

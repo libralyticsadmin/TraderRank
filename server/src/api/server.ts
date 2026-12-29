@@ -1323,6 +1323,7 @@ export function createServer() {
         accountNumber: acc.accountNumber,
         profileUsername: acc.profileUsername,
         currency: acc.currency || 'USD',
+        isCentAccount: acc.isCentAccount ? true : undefined,
         vaultSecretRef: maskAccountSecrets(acc).vaultSecretRef,
         broker: acc.broker,
         platform: acc.platform,

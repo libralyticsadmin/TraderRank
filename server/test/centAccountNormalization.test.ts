@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MetaApiClient } from '../src/workers/metaApiClient.js';
 import { AccountConnectorService } from '../src/connector/accountConnector.js';
+import { LeaderboardService } from '../src/services/leaderboardService.js';
 import { isCentCurrency, normalizeCentBaseCurrency, resolveBrokerCurrency } from '../src/utils/currencyFlow.js';
 
 const TOKEN = 'live_cent_token_1234567890abcdef';
@@ -153,5 +154,12 @@ describe('Cent Account Detection & ÷100 Normalization', () => {
     expect(trades[0].swap).toBe(-0.1);
     // Pips are price-based and must NOT be divided by 100
     expect(trades[0].pnlPips).toBe(-87.5);
+
+    // Public leaderboard entry should expose isCentAccount: true for the Cent trader
+    const lbEntry = LeaderboardService.getInstance()
+      .getLeaderboard(50)
+      .find(e => e.userId === 'u_cent_tester');
+    expect(lbEntry).toBeDefined();
+    expect(lbEntry?.isCentAccount).toBe(true);
   });
 });

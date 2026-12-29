@@ -274,7 +274,17 @@ export class AccountConnectorService {
     this.accountOwners.set(accountId, ownerRecord);
     await this.persistAccountOwnersToR2();
 
-    this.leaderboard.registerAccountMapping(accountId, userId, resolvedProfileUsername, broker, resolvedProfileUsername, accountNumber);
+    this.leaderboard.registerAccountMapping(
+      accountId,
+      userId,
+      resolvedProfileUsername,
+      broker,
+      resolvedProfileUsername,
+      accountNumber,
+      account.avatarUrl,
+      account.currency,
+      account.isCentAccount
+    );
 
     // 4. Provision worker
     await this.orchestrator.provisionAccount(accountId, broker, creds, account.metaApiAccountId);
@@ -555,7 +565,7 @@ export class AccountConnectorService {
         acc.profileUsername = cleanName;
         if (avatarUrl) acc.avatarUrl = avatarUrl;
         this.traderUsernames.set(acc.accountNumber, cleanName);
-        this.leaderboard.registerAccountMapping(acc.id, acc.userId, cleanName, acc.broker, cleanName, acc.accountNumber, avatarUrl, acc.currency);
+        this.leaderboard.registerAccountMapping(acc.id, acc.userId, cleanName, acc.broker, cleanName, acc.accountNumber, avatarUrl, acc.currency, acc.isCentAccount);
       }
     }
 
@@ -764,7 +774,8 @@ export class AccountConnectorService {
           profileUsername,
           cleanLogin,
           avatarUrl,
-          effectiveCurrency
+          effectiveCurrency,
+          tradingAccount.isCentAccount
         );
 
         // Fetch real historical deals directly from MetaApi when awake (incremental delta after initial load),
