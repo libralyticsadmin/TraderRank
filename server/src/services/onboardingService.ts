@@ -137,6 +137,19 @@ export class OnboardingService {
     this.timer = null;
   }
 
+  public async flushPersist(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (process.env.VITEST || this.jobs.size === 0) return;
+    try {
+      await r2Storage.uploadJson(STORAGE_KEY, Array.from(this.jobs.values()), { 'x-traderrank-type': 'onboarding_jobs' });
+    } catch (err) {
+      console.warn('[Onboarding] flushPersist failed:', err instanceof Error ? err.message : String(err));
+    }
+  }
+
   public ensureLoaded(): Promise<void> {
     if (!this.loadPromise) {
       this.loadPromise = (async () => {
@@ -560,8 +573,9 @@ export class OnboardingService {
       await this.metaApi.undeployAccount(job.metaApiAccountId).catch(() => false);
     }
 
-    // Clean up rejected or invalid servers, but preserve account identity on TIMEOUT or ordinary INVALID_CREDENTIALS so retry/edit credentials can succeed without 202 cooldown (TR-05)
-    if (job.metaApiAccountId && (reason === 'SERVER_NOT_FOUND' || reason === 'BROKER_UNREACHABLE')) {
+    // Clean up rejected or invalid servers only when THIS job created the MetaApi account;
+    // never delete a pre-existing user account on transient broker maintenance or credential errors (TR-05).
+    if (job.metaApiAccountId && job.createdMetaApiAccount && (reason === 'SERVER_NOT_FOUND' || reason === 'BROKER_UNREACHABLE')) {
       await this.metaApi.deleteAccount(job.metaApiAccountId).catch(() => false);
     }
 

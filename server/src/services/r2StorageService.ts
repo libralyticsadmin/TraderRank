@@ -31,6 +31,80 @@ export class R2StorageService {
 
   private static readonly R2_REQUEST_TIMEOUT_MS = 8000;
   private static readonly R2_CIRCUIT_COOLDOWN_MS = 30_000;
+  private static readonly DIRTY_MANIFEST_FILE = '.dirty_keys.json';
+
+  private loadDirtyManifest(): void {
+    try {
+      const manifestPath = path.join(this.localBaseDir, R2StorageService.DIRTY_MANIFEST_FILE);
+      if (!fs.existsSync(manifestPath)) return;
+      const raw = fs.readFileSync(manifestPath, 'utf-8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) {
+          if (typeof k === 'string' && k.trim()) this.dirtyKeys.add(k);
+        }
+      }
+    } catch {
+      // Ignore corrupt/missing dirty manifest on startup
+    }
+  }
+
+  private persistDirtyManifest(): void {
+    try {
+      const manifestPath = path.join(this.localBaseDir, R2StorageService.DIRTY_MANIFEST_FILE);
+      if (!fs.existsSync(this.localBaseDir)) {
+        fs.mkdirSync(this.localBaseDir, { recursive: true });
+      }
+      if (this.dirtyKeys.size === 0) {
+        if (fs.existsSync(manifestPath)) fs.unlinkSync(manifestPath);
+        return;
+      }
+      const tmpPath = `${manifestPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(Array.from(this.dirtyKeys)), 'utf-8');
+      fs.renameSync(tmpPath, manifestPath);
+    } catch {
+      // Best-effort manifest persistence; in-memory dirtyKeys still guards the active process
+    }
+  }
+
+  private markKeyDirty(key: string, metadata?: Record<string, string>): void {
+    this.dirtyKeys.add(key);
+    this.dirtyMetadata.set(key, metadata);
+    this.persistDirtyManifest();
+  }
+
+  private clearKeyDirty(key: string): void {
+    const had = this.dirtyKeys.delete(key);
+    this.dirtyMetadata.delete(key);
+    if (had) this.persistDirtyManifest();
+  }
+
+  public getPendingReconciliationCount(): number {
+    return this.dirtyKeys.size;
+  }
+
+  public async flushPendingUploads(timeoutMs = 4000): Promise<{ flushed: number; remaining: number }> {
+    const deadline = Date.now() + timeoutMs;
+    const activeQueues = Array.from(this.writeQueues.values());
+    if (activeQueues.length > 0) {
+      await Promise.race([
+        Promise.allSettled(activeQueues),
+        new Promise<void>(resolve => setTimeout(resolve, Math.max(50, deadline - Date.now()))),
+      ]);
+    }
+    const before = this.dirtyKeys.size;
+    if (this.client && before > 0 && Date.now() < deadline) {
+      // Allow an explicit flush attempt even if cooldown just elapsed
+      if (!this.isR2CircuitOpen()) {
+        await Promise.race([
+          this.flushDirtyKeysToCloud(),
+          new Promise<void>(resolve => setTimeout(resolve, Math.max(50, deadline - Date.now()))),
+        ]);
+      }
+    }
+    const remaining = this.dirtyKeys.size;
+    return { flushed: Math.max(0, before - remaining), remaining };
+  }
 
   private isR2CircuitOpen(): boolean {
     return Date.now() < this.r2UnhealthyUntil;
@@ -61,13 +135,12 @@ export class R2StorageService {
         if (this.isR2CircuitOpen()) break;
         const bodyStr = this.inMemoryFallback.get(key) || this.readFromLocalDisk(key);
         if (!bodyStr) {
-          this.dirtyKeys.delete(key);
+          this.clearKeyDirty(key);
           continue;
         }
         try {
           await this.performCloudUpload(key, bodyStr, this.dirtyMetadata.get(key));
-          this.dirtyKeys.delete(key);
-          this.dirtyMetadata.delete(key);
+          this.clearKeyDirty(key);
         } catch {
           break;
         }
@@ -152,6 +225,7 @@ export class R2StorageService {
       ) {
         this.seedMissingFromRepo(seedSourceDir, this.localBaseDir);
       }
+      this.loadDirtyManifest();
     } catch {
       // ignore
     }
@@ -296,15 +370,22 @@ export class R2StorageService {
     const bodyStr = JSON.stringify(data, null, 2);
     let localSaved = false;
     let localError: Error | null = null;
-    this.dirtyKeys.add(key);
-    this.dirtyMetadata.set(key, metadata);
     try {
       this.saveToLocalDisk(key, bodyStr);
       this.inMemoryFallback.set(key, bodyStr);
       localSaved = true;
+      if (this.client) {
+        this.markKeyDirty(key, metadata);
+      }
     } catch (err) {
       localError = err instanceof Error ? err : new Error(String(err));
       console.warn(`[R2StorageService] Local disk write failed for ${key}:`, err);
+    }
+
+    if (!this.client && !localSaved) {
+      throw new Error(
+        `Durable storage failure for ${key}: R2 is not configured and local disk write failed (${localError?.message || 'unknown error'})`
+      );
     }
 
     // 2. Serialize async R2 cloud uploads per key
@@ -314,8 +395,9 @@ export class R2StorageService {
       .then(async () => {
         try {
           const res = await this.performCloudUpload(key, bodyStr, metadata);
-          this.dirtyKeys.delete(key);
-          this.dirtyMetadata.delete(key);
+          if (res.storage === 'R2_CLOUD') {
+            this.clearKeyDirty(key);
+          }
           return res;
         } catch (cloudErr) {
           if (!localSaved) {

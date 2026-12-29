@@ -72,6 +72,18 @@ export class AuthService {
     return this.loadedSuccessfully;
   }
 
+  public async waitForPendingWrites(): Promise<void> {
+    await this.persistQueue.catch(() => {});
+  }
+
+  private async ensureWritableBaseline(): Promise<boolean> {
+    await this.ensureLoaded();
+    if (!this.loadedSuccessfully) {
+      await this.ensureLoaded(true);
+    }
+    return this.loadedSuccessfully;
+  }
+
   public static getInstance(): AuthService {
     if (!AuthService.instance) {
       AuthService.instance = new AuthService();
@@ -216,7 +228,9 @@ export class AuthService {
   }
 
   public async deleteUser(userIdOrEmailOrUsername: string): Promise<boolean> {
-    await this.ensureLoaded();
+    if (!(await this.ensureWritableBaseline())) {
+      throw new Error('Authentication storage is unreadable; refusing to mutate credentials.');
+    }
     const clean = String(userIdOrEmailOrUsername || '').trim().toLowerCase();
     let cred = this.credentials.get(clean);
     if (!cred) {
@@ -267,7 +281,12 @@ export class AuthService {
     email: string,
     passwordPlain: string
   ): Promise<{ success: boolean; error?: string }> {
-    await this.ensureLoaded();
+    if (!(await this.ensureWritableBaseline())) {
+      return {
+        success: false,
+        error: 'Authentication storage is temporarily unavailable. Please try again shortly.',
+      };
+    }
     if (!passwordPlain || passwordPlain.length < 6) {
       return { success: false, error: 'Password must be at least 6 characters long' };
     }
@@ -310,7 +329,9 @@ export class AuthService {
   }
 
   public async setPasswordForUser(userId: string, passwordPlain: string): Promise<boolean> {
-    await this.ensureLoaded();
+    if (!(await this.ensureWritableBaseline())) {
+      return false;
+    }
     const cred = this.credentials.get(userId) || this.credentials.get(userId.toLowerCase());
     if (!cred) return false;
 
@@ -341,7 +362,12 @@ export class AuthService {
     userId: string,
     newUsername: string
   ): Promise<{ success: boolean; conflict?: boolean; error?: string }> {
-    await this.ensureLoaded();
+    if (!(await this.ensureWritableBaseline())) {
+      return {
+        success: false,
+        error: 'Authentication storage is temporarily unavailable. Please try again shortly.',
+      };
+    }
     const cleanNew = String(newUsername || '').trim();
     if (!cleanNew || cleanNew.length < 2) {
       return { success: false, error: 'Username must be at least 2 characters long' };

@@ -80,15 +80,70 @@ describe('Piece 1: MetaApiConnectionManager Lifecycle & State Machine', () => {
     expect(manager.getMetrics().lastError).toContain('Max reconnect attempts');
   });
 
-  it('records heartbeat ping telemetry', async () => {
-    const manager = new MetaApiConnectionManager({ heartbeatIntervalMs: 1000 });
-    await manager.connect(async () => {});
+  it('never fabricates ping latency when unmeasured, and records real measured latency when pingFn is provided (TR-07)', async () => {
+    const unmeasured = new MetaApiConnectionManager({ heartbeatIntervalMs: 1000 });
+    await unmeasured.connect(async () => {});
 
-    vi.advanceTimersByTime(1500);
-    const metrics = manager.getMetrics();
-    expect(metrics.lastPingLatencyMs).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(unmeasured.getMetrics().lastPingLatencyMs).toBeNull();
+    await unmeasured.disconnect();
 
+    const measured = new MetaApiConnectionManager({
+      heartbeatIntervalMs: 1000,
+      pingFn: async () => {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      },
+    });
+    await measured.connect(async () => {});
+    await vi.advanceTimersByTimeAsync(1100);
+    const metrics = measured.getMetrics();
+    expect(metrics.lastPingLatencyMs).not.toBeNull();
+    expect(metrics.lastPingLatencyMs).toBeGreaterThanOrEqual(20);
+
+    await measured.disconnect();
+    expect(measured.getState()).toBe('DISCONNECTED');
+  });
+
+  it('keeps disconnect final even when an in-flight connectFn or syncFn resolves later (TR-07)', async () => {
+    const manager = new MetaApiConnectionManager({ autoReconnect: true, syncTimeoutMs: 5000 });
+    let resolveConnect!: () => void;
+    const connectPromise = manager.connect(
+      () => new Promise<void>(resolve => { resolveConnect = resolve; }),
+      async () => {}
+    );
+
+    expect(manager.getState()).toBe('CONNECTING');
     await manager.disconnect();
     expect(manager.getState()).toBe('DISCONNECTED');
+
+    // Late resolution of the superseded connectFn must NOT transition back to SYNCHRONIZED
+    resolveConnect();
+    await connectPromise;
+    expect(manager.getState()).toBe('DISCONNECTED');
+  });
+
+  it('clears sync timeout when synchronization succeeds and avoids overlapping reconnects on duplicate disconnects (TR-07)', async () => {
+    const manager = new MetaApiConnectionManager({
+      autoReconnect: true,
+      maxReconnectAttempts: 3,
+      initialBackoffMs: 200,
+      syncTimeoutMs: 5000,
+    });
+
+    const connectFn = vi.fn().mockResolvedValue(undefined);
+    await manager.connect(connectFn, async () => {});
+    expect(manager.getState()).toBe('SYNCHRONIZED');
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Duplicate disconnect notifications while already RECONNECTING must not spawn overlapping timers
+    manager.handleUnexpectedDisconnect('drop-1', connectFn);
+    manager.handleUnexpectedDisconnect('drop-2', connectFn);
+    expect(manager.getState()).toBe('RECONNECTING');
+    expect(vi.getTimerCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(connectFn).toHaveBeenCalledTimes(2);
+    expect(manager.getState()).toBe('SYNCHRONIZED');
+    await manager.disconnect();
   });
 });

@@ -32,6 +32,8 @@ export interface ConnectionOptions {
   backoffMultiplier?: number;
   heartbeatIntervalMs?: number;
   syncTimeoutMs?: number;
+  /** Optional real ping probe used by heartbeat telemetry; when omitted, latency remains null unless explicitly recorded. */
+  pingFn?: () => Promise<void>;
 }
 
 export type StateChangeListener = (newState: ConnectionState, oldState: ConnectionState) => void;
@@ -51,7 +53,7 @@ export class MetaApiConnectionManager {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private isExplicitlyClosed = false;
 
-  private options: Required<ConnectionOptions>;
+  private options: Required<Omit<ConnectionOptions, 'pingFn'>> & { pingFn?: () => Promise<void> };
 
   constructor(options: ConnectionOptions = {}) {
     this.options = {
@@ -62,6 +64,7 @@ export class MetaApiConnectionManager {
       backoffMultiplier: options.backoffMultiplier ?? 1.8,
       heartbeatIntervalMs: options.heartbeatIntervalMs ?? 10000,
       syncTimeoutMs: options.syncTimeoutMs ?? 15000,
+      pingFn: options.pingFn,
     };
   }
 
@@ -210,13 +213,24 @@ export class MetaApiConnectionManager {
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    if (!this.options.pingFn) return;
+    const pingFn = this.options.pingFn;
+    const attempt = this.currentAttempt;
     this.heartbeatTimer = setInterval(() => {
-      // In test / simulation environment record baseline latency; in production record actual measured ping latency
-      if (this.state === 'SYNCHRONIZED') {
-        if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
-          this.recordPingLatency(15);
-        }
+      if (this.state !== 'SYNCHRONIZED' || this.isExplicitlyClosed || attempt !== this.currentAttempt) {
+        return;
       }
+      const startedAt = Date.now();
+      Promise.resolve()
+        .then(() => pingFn())
+        .then(() => {
+          if (this.state === 'SYNCHRONIZED' && !this.isExplicitlyClosed && attempt === this.currentAttempt) {
+            this.recordPingLatency(Math.max(0, Date.now() - startedAt));
+          }
+        })
+        .catch(() => {
+          // Probe failed; leave previous measured latency untouched rather than fabricating a number
+        });
     }, this.options.heartbeatIntervalMs);
   }
 

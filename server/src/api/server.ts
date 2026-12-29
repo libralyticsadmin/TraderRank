@@ -461,6 +461,7 @@ export function createServer() {
       : []
   );
 
+  let profilesLoadedSuccessfully = false;
   let userProfilesPersistQueue: Promise<void> = Promise.resolve();
   const persistUserProfilesToR2 = async () => {
     const run = userProfilesPersistQueue.then(async () => {
@@ -526,7 +527,7 @@ export function createServer() {
       await ensureLegacyIdentityMigration();
       // Wait for auth credentials before any orphan checks to prevent race-condition data wipes
       await authService.ensureLoaded();
-      const saved = await r2Storage.getJson<Record<string, any>>(USER_PROFILES_R2_KEY);
+      const saved = await r2Storage.getJsonStrict<Record<string, any>>(USER_PROFILES_R2_KEY);
       if (saved && typeof saved === 'object') {
         for (const [k, v] of Object.entries(saved)) {
           if (v && v.id) {
@@ -543,6 +544,7 @@ export function createServer() {
         }
         invalidateCanonicalStatsCache();
       }
+      profilesLoadedSuccessfully = true;
 
       // Fail-closed: only scrub orphans when credentials were verified loaded from storage
       if (!authService.isLoadedSuccessfully()) {
@@ -597,6 +599,7 @@ export function createServer() {
         console.log(`[BOOT] Pruned ${prunedTourney} orphaned tournament participant(s) without valid user records`);
       }
     } catch (err) {
+      profilesLoadedSuccessfully = false;
       console.warn('[server] Warning: Could not load user profiles from R2:', err);
     }
   };
@@ -606,6 +609,12 @@ export function createServer() {
   // Auth: Register (Secure Password Hashing via Scrypt)
   app.post('/api/auth/register', authRateLimit, async (req: Request, res: Response) => {
     await Promise.all([profilesReadyPromise, authService.ensureLoaded()]);
+    if (!profilesLoadedSuccessfully || !authService.isLoadedSuccessfully()) {
+      return res.status(503).json({
+        success: false,
+        error: 'User storage is temporarily unavailable. Please try again shortly.',
+      });
+    }
     const { username, email, password, primaryBroker, tradingStyle, avatarUrl } = req.body || {};
     if (!username || !email) {
       return res.status(400).json({ success: false, error: 'Username and email are required' });
@@ -658,6 +667,10 @@ export function createServer() {
       await persistUserProfilesToR2();
     } catch (err) {
       userProfiles.delete(cleanId);
+      // Roll back the just-created credential record so no partial user is left behind (TR-03)
+      await authService.deleteUser(cleanId).catch(rollbackErr => {
+        console.error('[server] Failed to roll back credentials after profile persist failure:', rollbackErr);
+      });
       console.error('[server] Registration profile persistence failed:', err);
       return res.status(500).json({ success: false, error: 'Registration failed due to durable storage failure. Please try again.' });
     }
@@ -1107,16 +1120,22 @@ export function createServer() {
     });
   });
 
-  // 1. Health & Telemetry
+  // 1. Health & Telemetry (Liveness — always HTTP 200 for Render health check; degradation reported in body)
   app.get('/api/health', (_req: Request, res: Response) => {
-    // Always HTTP 200 (Render health check); degradation is reported in the body
     const metaApi = getServiceStatus('metaapi');
     const diskWritable = r2Storage.isLocalDiskWritable();
-    const isDegraded = metaApi.status === 'degraded' || !diskWritable;
+    const authStoreLoaded = authService.isLoadedSuccessfully();
+    const pendingReconciliationKeys = r2Storage.getPendingReconciliationCount();
+    const ready = diskWritable && authStoreLoaded && profilesLoadedSuccessfully;
+    const isDegraded = metaApi.status === 'degraded' || !ready;
     res.json({
       status: isDegraded ? 'DEGRADED' : 'HEALTHY',
+      ready,
       metaApi,
       diskWritable,
+      authStoreLoaded,
+      profilesStoreLoaded: profilesLoadedSuccessfully,
+      pendingReconciliationKeys,
       storageMode: r2Storage.isConfigured() ? 'R2_CLOUD' : 'LOCAL_DISK',
       timestamp: new Date().toISOString(),
       activeWsClients: clients.size,
@@ -1126,7 +1145,28 @@ export function createServer() {
         normalization: 'OPERATIONAL',
         leaderboard: 'OPERATIONAL',
         storage: diskWritable ? 'OPERATIONAL' : 'DEGRADED',
+        authStore: authStoreLoaded ? 'OPERATIONAL' : 'DEGRADED',
+        profilesStore: profilesLoadedSuccessfully ? 'OPERATIONAL' : 'DEGRADED',
       },
+    });
+  });
+
+  // 1b. Readiness Probe (HTTP 200 when core stores are loaded & disk is writable; HTTP 503 otherwise.
+  // Transient MetaApi provider degradation does NOT mark the process unready.)
+  app.get('/api/ready', async (_req: Request, res: Response) => {
+    await Promise.all([profilesReadyPromise, authService.ensureLoaded()]);
+    const diskWritable = r2Storage.isLocalDiskWritable();
+    const authStoreLoaded = authService.isLoadedSuccessfully();
+    const ready = diskWritable && authStoreLoaded && profilesLoadedSuccessfully;
+    const metaApi = getServiceStatus('metaapi');
+    return res.status(ready ? 200 : 503).json({
+      ready,
+      diskWritable,
+      authStoreLoaded,
+      profilesStoreLoaded: profilesLoadedSuccessfully,
+      pendingReconciliationKeys: r2Storage.getPendingReconciliationCount(),
+      providerDegraded: metaApi.status === 'degraded',
+      timestamp: new Date().toISOString(),
     });
   });
 
@@ -2220,5 +2260,35 @@ export function createServer() {
     });
   }
 
-  return { app, server };
+  const shutdown = async (timeoutMs = 4500): Promise<void> => {
+    for (const ws of Array.from(clients)) {
+      try {
+        ws.close(1001, 'Server shutting down');
+      } catch {
+        // ignore
+      }
+    }
+    clients.clear();
+    try {
+      accountHealthService.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      onboardingService.stop();
+    } catch {
+      // ignore
+    }
+    await Promise.race([
+      Promise.allSettled([
+        userProfilesPersistQueue,
+        authService.waitForPendingWrites(),
+        onboardingService.flushPersist(),
+        r2Storage.flushPendingUploads(Math.max(500, timeoutMs - 500)),
+      ]),
+      new Promise<void>(resolve => setTimeout(resolve, timeoutMs)),
+    ]);
+  };
+
+  return { app, server, shutdown };
 }

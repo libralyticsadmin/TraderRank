@@ -151,4 +151,70 @@ describe('Cloudflare R2 Storage Service', () => {
     await service.uploadJson('test/retry.json', { ok: true });
     expect(S3Client.prototype.send).toHaveBeenCalledTimes(2);
   });
+
+  it('preserves newer local version B across restart when stale R2 version A recovers (TR-04)', async () => {
+    const key = 'test/reconcile_ab.json';
+    const service1 = new R2StorageService();
+
+    // 1. Write version B locally while R2 upload fails
+    const resB = await service1.uploadJson(key, { version: 'B', value: 200 });
+    expect(resB.storage).toBe('LOCAL_FALLBACK');
+    expect(service1.getPendingReconciliationCount()).toBe(1);
+
+    // 2. Simulate process restart: construct a fresh R2StorageService pointing to same disk dir
+    //    R2 has recovered and returns stale version A with a LastModified equal to now (within 1s)
+    vi.mocked(S3Client.prototype.send).mockImplementation(async (cmd: any) => {
+      if (cmd?.constructor?.name === 'GetObjectCommand') {
+        return {
+          LastModified: new Date(Date.now() + 500),
+          Body: {
+            transformToString: async () => JSON.stringify({ version: 'A', value: 100 }),
+          },
+        } as any;
+      }
+      return { ETag: 'reconciled-etag' } as any;
+    });
+
+    const service2 = new R2StorageService();
+    expect(service2.getPendingReconciliationCount()).toBe(1);
+
+    // Both getJson and getJsonStrict MUST return version B and NOT overwrite local disk with A
+    const read1 = await service2.getJson<{ version: string; value: number }>(key);
+    const read2 = await service2.getJsonStrict<{ version: string; value: number }>(key);
+    expect(read1).toEqual({ version: 'B', value: 200 });
+    expect(read2).toEqual({ version: 'B', value: 200 });
+
+    // Flushing pending uploads reconciles B to R2 and clears the dirty manifest
+    const flushed = await service2.flushPendingUploads(2000);
+    expect(flushed.remaining).toBe(0);
+    expect(service2.getPendingReconciliationCount()).toBe(0);
+  });
+
+  it('throws on simultaneous local disk and cloud failure, and when R2 is unconfigured and local disk fails (TR-04)', async () => {
+    const service = new R2StorageService();
+    vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device');
+    });
+
+    await expect(service.uploadJson('test/fail_both.json', { a: 1 })).rejects.toThrow(/Dual storage failure/i);
+
+    // Also when R2 is unconfigured
+    vi.stubEnv('R2_ACCESS_KEY_ID', '');
+    vi.stubEnv('R2_SECRET_ACCESS_KEY', '');
+    vi.stubEnv('R2_ENDPOINT', '');
+    const localOnly = new R2StorageService();
+    await expect(localOnly.uploadJson('test/fail_local_only.json', { a: 1 })).rejects.toThrow(/Durable storage failure/i);
+  });
+
+  it('throws on corrupt local JSON in getJsonStrict rather than returning an empty store (TR-04)', async () => {
+    vi.stubEnv('R2_ACCESS_KEY_ID', '');
+    vi.stubEnv('R2_SECRET_ACCESS_KEY', '');
+    vi.stubEnv('R2_ENDPOINT', '');
+    const service = new R2StorageService();
+    const corruptPath = path.join(service.getLocalDatabasePath(), 'auth', 'corrupt.json');
+    fs.mkdirSync(path.dirname(corruptPath), { recursive: true });
+    fs.writeFileSync(corruptPath, '{not valid json', 'utf-8');
+
+    await expect(service.getJsonStrict('auth/corrupt.json')).rejects.toThrow();
+  });
 });
