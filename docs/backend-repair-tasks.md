@@ -2,7 +2,7 @@
 
 Repository: https://github.com/libralyticsadmin/TraderRank  
 Original backlog baseline: `b4aa68f5930a0d64ba775a45bf411508218cb89e`  
-Current audit & repair branch: `fix/backend-repair-loop` (branched from `master` at `aed3983`)  
+Current audit & repair commit: `df9e523` (merged to `master`, deployed live on Render & Vercel)  
 Last updated: 2026-12-30
 
 ## Scope and Operating Rules
@@ -24,7 +24,7 @@ Last updated: 2026-12-30
 | TR-07 | P2 | Dev | **Confirmed defect fixed** (fabricated 15ms latency removed); unreachable in runtime | **PASS** | `server/src/connector/metaApiConnectionManager.ts`, `server/test/metaApiConnectionManager.test.ts` | Confirmed `MetaApiConnectionManager` has 0 runtime importers in `server/src/`. Removed fabricated `15`ms latency (returns `null` unless `pingFn` or `recordPingLatency` measures it); added fake-timer tests for late connect/sync after disconnect, sync timeout cleanup, and duplicate disconnect dedupe. |
 | TR-08 | P1 | Release / OPS | **Confirmed defects fixed** (`/api/ready`, bounded shutdown drain, non-secret config check) | **PASS** | `server/src/api/server.ts`, `server/src/index.ts`, `render.yaml`, `server/test/backendRepairRegression.test.ts` | Verified `ALLTICK_API_TOKEN` is `sync: false` in `render.yaml` and `npm run build:server` emits `server/dist/server/src/index.js`. Added `GET /api/ready` (503 on unwritable disk or unreadable core stores, 200 even during transient MetaApi degradation), non-secret startup config summary, and bounded 5s graceful shutdown draining WS, timers, and persistence queues. |
 | TR-09 | P1 | QA | Full local regression & build gate | **PASS** | 43 test files (`283/283` tests) | `npx tsc --noEmit -p server`, `npx tsc --noEmit -p server/tsconfig.test.json`, `npx tsc --noEmit -p client`, `npm run build:server`, `npm run build:client`, and `npm --prefix server test` all pass. Live MetaApi tests are explicitly separated from mocked/stubbed tests. |
-| TR-10 | P2 | Release / OPS / PM | Awaiting merge/deploy authorization | **PENDING AUTHORIZATION** | Branch `fix/backend-repair-loop` | Release package prepared below. Production merge/deploy NOT executed without explicit authorization. Continuous automated monitoring is **planned, not active** (on-demand `/api/health`, `/api/ready`, `/api/admin/metrics`, `/api/admin/broker-health`, and Resend `AlertService` once `traderank.live` domain is verified). |
+| TR-10 | P2 | Release / OPS / PM | Deployed & live-verified on Render + Vercel (`df9e523`) | **PASS** | `master` (`df9e523`) | Merged & pushed to `origin/master`. Post-deploy verified: `GET /api/ready` HTTP 200 (`ready: true`, `diskWritable: true`, `authStoreLoaded: true`, `profilesStoreLoaded: true`, `pendingReconciliationKeys: 0`), `GET /api/health` HTTP 200 (`HEALTHY`, `R2_CLOUD`), public `/api/accounts/u_heyhey2/trades` & `/positions` HTTP 200, and 6/6 live Chrome E2E journey (`register → reload → logout/login → Lirunex wizard → delete account → clean 3-trader leaderboard`, 0 console/network errors). Continuous automated monitoring remains **planned, not active** (on-demand `/api/health`, `/api/ready`, `/api/admin/metrics`, `/api/admin/broker-health`, plus `AlertService` once Resend `traderank.live` domain is verified). |
 
 ---
 
